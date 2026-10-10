@@ -8,5 +8,8 @@ extern const SpriteDefinition sprNoodles;
 extern const SpriteDefinition sprEnemigo;
 extern const SpriteDefinition sprPinchos;
 extern const SpriteDefinition sprCaja;
+extern const SpriteDefinition sprSombra;
+extern const SpriteDefinition sprCiempies;
+extern const SpriteDefinition sprInsecto;
 
 #endif // _RES_RESOURCES_H_

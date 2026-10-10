@@ -76,12 +76,24 @@
 #define ATTR(id)    TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_BASE + (id) - 1)
 
 static const SpriteDefinition* const defsPersonaje[2] = { &sprDexter, &sprNoodles };
-static const SpriteDefinition* const defsEnemigo[3] = { &sprEnemigo, &sprPinchos, &sprCaja };
+/* Tipos 0-2: nivel 1 (enemigo, pinchos, caja)
+   Tipos 3-5: nivel 2 (sombra, ciempies, insecto) */
+#define TIPO_SOMBRA   3
+#define TIPO_CIEMPIES 4
+#define TIPO_INSECTO  5
 
-static const u8 anchoEnemigo[3]    = { 24, 24, 24 };
-static const u8 alturaEnemigo[3]   = { 24, 24, 32 };
-static const u8 framesEnemigo[3]   = { 2, 4, 4 };
-static const u8 velFrameEnemigo[3] = { 10, 6, 14 };
+static const SpriteDefinition* const defsEnemigo[6] =
+{
+    &sprEnemigo, &sprPinchos, &sprCaja, &sprSombra, &sprCiempies, &sprInsecto
+};
+
+static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 32, 24 };
+static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 16, 24 };
+static const u8 framesEnemigo[6]   = {  2,  4,  4,  4,  4,  4 };
+static const u8 velFrameEnemigo[6] = { 10,  6, 14, 10,  8,  8 };
+static const u8 pisableEnemigo[6]  = {  1,  0,  0,  1,  1,  0 }; /* 1 = muere al saltarle encima */
+static const u8 movEnemigo[6]      = {  1,  2,  0,  1,  1,  2 }; /* 0 = quieto, n = se mueve cada n frames */
+static const u8 flipEnemigo[6]     = {  1,  0,  0,  1,  1,  1 }; /* 1 = se da vuelta segun su direccion */
 
 /* Animaciones del jugador */
 #define ANIM_QUIETO 0
@@ -144,6 +156,14 @@ static const u8 plataformas2[NUM_PLAT_2][3] =
     { 18, 19, 5 }, { 41, 20, 4 }, { 58, 18, 5 }, { 76, 20, 4 }, { 92, 18, 5 }, { 103, 19, 5 }
 };
 
+#define NUM_DECORACIONES_2 16
+/* columna, tipo: 0 = cerca (2 tiles), 1 = matorral, 2 = farol */
+static const u8 decoraciones2[NUM_DECORACIONES_2][2] =
+{
+    { 5, 0 }, { 8, 1 }, { 14, 2 }, { 24, 0 }, { 28, 1 }, { 34, 2 }, { 48, 0 }, { 54, 1 },
+    { 62, 2 }, { 66, 0 }, { 84, 1 }, { 90, 0 }, { 98, 2 }, { 109, 1 }, { 111, 0 }, { 121, 2 }
+};
+
 #define NUM_MONEDAS_2 20
 static const u8 monedasPos2[NUM_MONEDAS_2][2] =
 {
@@ -156,7 +176,8 @@ static const u8 monedasPos2[NUM_MONEDAS_2][2] =
 #define NUM_ENEMIGOS_2 6
 static const u8 enemigosInicio2[NUM_ENEMIGOS_2][3] =
 {
-    { 22, 25, 0 }, { 36, 25, 2 }, { 52, 25, 1 }, { 70, 25, 0 }, { 88, 25, 2 }, { 112, 23, 1 }
+    { 22, 25, TIPO_SOMBRA }, { 36, 25, TIPO_CIEMPIES }, { 52, 25, TIPO_INSECTO },
+    { 70, 25, TIPO_SOMBRA }, { 88, 25, TIPO_CIEMPIES }, { 112, 23, TIPO_INSECTO }
 };
 
 #define COL_CONTROL_1 50
@@ -372,6 +393,28 @@ static void dibujarEscenario(void)
             }
         }
     }
+    else
+    {
+        for (i = 0; i < NUM_DECORACIONES_2; i++)
+        {
+            u16 c = decoraciones2[i][0];
+            u16 f = sueloTop[c];
+            if (f < 2) continue;
+            switch (decoraciones2[i][1])
+            {
+                case 0:
+                    poner(c, f - 1, TS_CERCA); poner(c + 1, f - 1, TS_CERCA);
+                    break;
+                case 1:
+                    poner(c, f - 1, TS_MATOR);
+                    break;
+                default:
+                    poner(c, f - 2, TS_FAROL_T);
+                    poner(c, f - 1, TS_FAROL_B);
+                    break;
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -514,8 +557,8 @@ static void reiniciarMonedas(void)
         monedaViva[i] = 1;
         u8 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
         u8 my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
-        poner(mx, my, T_MONEDA_T);
-        poner(mx, my + 1, T_MONEDA_B);
+        poner(mx, my,     (nivelActual == 1) ? T_MONEDA_T : TS_MONEDA_T);
+        poner(mx, my + 1, (nivelActual == 1) ? T_MONEDA_B : TS_MONEDA_B);
     }
 }
 
@@ -597,8 +640,8 @@ static void moverEnemigos(void)
     {
         Enemigo* e = &enemigos[i];
         s16 nx, frente, alto, ancho;
-        if (!e->vivo || e->tipo == 2) continue;
-        if (e->tipo == 1 && (frame & 1)) continue;
+        if (!e->vivo || movEnemigo[e->tipo] == 0) continue;
+        if (movEnemigo[e->tipo] == 2 && (frame & 1)) continue;
 
         ancho = anchoEnemigo[e->tipo];
         alto = alturaEnemigo[e->tipo];
@@ -699,7 +742,7 @@ static void chocarEnemigos(void)
         if (plx + HB_ANCHO - 3 > izq && plx + 3 < der &&
             ply + HB_ALTO > arriba && ply < abajo)
         {
-            if (e->tipo == 0 && vy > 0 && ply + HB_ALTO - 1 < e->y + 14)
+            if (pisableEnemigo[e->tipo] && vy > 0 && ply + HB_ALTO - 1 < e->y + alto / 2 + 2)
             {
                 e->vivo = 0;
                 SPR_setVisibility(e->spr, HIDDEN);
@@ -736,7 +779,7 @@ static void dibujarEnemigos(void)
             if (e->frame >= framesEnemigo[e->tipo]) e->frame = 0;
             SPR_setAnimAndFrame(e->spr, 0, e->frame);
         }
-        if (e->tipo == 0) SPR_setHFlip(e->spr, e->dir > 0);
+        if (flipEnemigo[e->tipo]) SPR_setHFlip(e->spr, e->dir > 0);
 
         if (sx > -(s16)anchoEnemigo[e->tipo] && sx < PANTALLA_W)
         {
@@ -811,6 +854,7 @@ static void entrarMenu(void)
     nivelActual = 1;
 
     PAL_setPalette(PAL0, paletaCiudad, CPU);
+    PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);   /* enemigos del nivel 1 */
     VDP_loadTileData(tilesCiudad, TILE_BASE, NUM_TILES_CIUDAD, CPU);
 
     camx = 0;
@@ -879,16 +923,17 @@ static void pasarSiguienteNivel(void)
     contTiempo = 0;
 
     PAL_setPalette(PAL0, paletaSuburbio, CPU);
+    PAL_setPalette(PAL2, sprSombra.palette->data, CPU);    /* enemigos del nivel 2 (los 3 comparten paleta) */
     VDP_loadTileData(tilesSuburbio, TILE_BASE, NUM_TILES_SUBURBIO, CPU);
 
     crearNivel();
     reaparecer();
     resetEnemigos();
-    reiniciarMonedas();
 
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
     dibujarEscenario();
+    reiniciarMonedas();   /* tiene que ir despues de limpiar BG_A, si no las monedas se borran */
     hudCrear();
 
     MUSICA_STOP();
@@ -926,7 +971,7 @@ static void mostrarFinal(void)
 
     strcpy(bufMonedas, "COINS: ");
     intToStr(monedas, bufMonedas + strlen(bufMonedas), 2);
-    strcat(bufMonedas, "/32");
+    strcat(bufMonedas, "/20");
     VDP_drawText(bufMonedas, COL_PANT_MAX + 13, 13);
 }
 
