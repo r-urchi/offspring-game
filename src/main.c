@@ -1,0 +1,1182 @@
+#include <genesis.h>
+#include <resources.h>
+#include "ciudad.h"     /* tiles, paleta, fondo, titulo y game over (generado) */
+#include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
+
+/* ------------------------------------------------------------------
+   YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
+   Mundo 1-1 (Ciudad) y Mundo 1-2 (Suburbio).
+   ------------------------------------------------------------------ */
+
+/* ---------- Nombres que aparecen en el menu y en el HUD ---------- */
+#define NOMBRE_1 "DEXTER"
+#define NOMBRE_2 "NOODLES"
+
+/* ---------- Tamano del nivel (en tiles de 8x8) ---------- */
+#define ANCHO_T     128             /* 128 tiles = 1024 px */
+#define ALTO_T      28              /* 28 tiles = 224 px */
+#define NIVEL_PX    (ANCHO_T * 8)
+#define PANTALLA_W  320
+#define PANTALLA_H  224
+#define COL_PANT_MAX ((NIVEL_PX - PANTALLA_W) / 8)
+
+/* ---------- Hitbox del jugador ---------- */
+#define HB_ANCHO    16
+#define HB_ALTO     24
+#define SPR_OFF_X   8
+#define SPR_OFF_Y   8
+
+/* ---------- Fisica ---------- */
+#define VEL_X       3
+#define GRAVEDAD    6
+#define VEL_SALTO   (-100)
+#define CORTE_SALTO (-40)
+#define CAIDA_MAX   128
+#define REBOTE      (-70)
+
+#define BOTON_SALTO (BUTTON_A | BUTTON_B | BUTTON_C)
+#define TIEMPO_INICIAL 400
+#define MAX_VIDAS   5
+
+/* ---------- Musica ---------- */
+#define MUSICA 1
+
+#if MUSICA == 1
+    #define MUSICA_PLAY(track)    XGM_startPlay(track)
+    #define MUSICA_PAUSE()        XGM_pausePlay()
+    #define MUSICA_RESUME()       XGM_resumePlay()
+    #define MUSICA_STOP()         XGM_stopPlay()
+#elif MUSICA == 2
+    #define MUSICA_PLAY(track)    XGM2_play(track)
+    #define MUSICA_PAUSE()        XGM2_pause()
+    #define MUSICA_RESUME()       XGM2_resume()
+    #define MUSICA_STOP()         XGM2_stop()
+#else
+    #define MUSICA_PLAY(track)
+    #define MUSICA_PAUSE()
+    #define MUSICA_RESUME()
+    #define MUSICA_STOP()
+#endif
+
+/* ---------- Estados del juego ---------- */
+#define ESTADO_TITULO   0
+#define ESTADO_MENU     1
+#define ESTADO_JUEGO    2
+#define ESTADO_FIN      3
+#define ESTADO_GAMEOVER 4
+#define ESTADO_PAUSA    5
+#define ESTADO_CREDITOS 6
+
+#define TIT_X 10
+#define TIT_Y 5
+#define GO_X  9
+#define GO_Y  8
+
+#define TILE_BASE   (TILE_USER_INDEX + 500)
+#define ATTR(id)    TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_BASE + (id) - 1)
+
+static const SpriteDefinition* const defsPersonaje[2] = { &sprDexter, &sprNoodles };
+static const SpriteDefinition* const defsEnemigo[3] = { &sprEnemigo, &sprPinchos, &sprCaja };
+
+static const u8 anchoEnemigo[3]    = { 24, 24, 24 };
+static const u8 alturaEnemigo[3]   = { 24, 24, 32 };
+static const u8 framesEnemigo[3]   = { 2, 4, 4 };
+static const u8 velFrameEnemigo[3] = { 10, 6, 14 };
+
+/* Animaciones del jugador */
+#define ANIM_QUIETO 0
+#define ANIM_CORRER 1
+#define ANIM_SALTO  2
+#define ANIM_CAIDA  3
+static const u8 numFramesAnim[4] = { 4, 4, 1, 1 };
+static const u8 velAnim[4]       = { 12, 6, 1, 1 };
+
+/* ================================================================== */
+/* DISEÑO DE NIVELES INDEPENDIENTES Y ESPACIADOS                      */
+/* ================================================================== */
+
+/* --- NIVEL 1: CIUDAD --- */
+#define NUM_TRAMOS_1 10
+static const u8 tramos1[NUM_TRAMOS_1][2] =
+{
+    { 30, 25 }, { 34, 0 }, { 60, 25 }, { 64, 0 }, { 88, 25 },
+    { 92, 0 }, { 110, 25 }, { 114, 0 }, { 127, 23 }
+};
+
+#define NUM_PLAT_1 7
+static const u8 plataformas1[NUM_PLAT_1][3] =
+{
+    { 12, 21, 4 }, { 31, 20, 4 }, { 45, 18, 5 }, { 61, 20, 4 },
+    { 76, 19, 5 }, { 90, 20, 4 }, { 111, 19, 5 }
+};
+
+#define NUM_DECORACIONES_1 8
+static const u8 decoraciones1[NUM_DECORACIONES_1][2] =
+{
+    { 8, 0 }, { 20, 1 }, { 38, 2 }, { 52, 3 }, { 70, 4 }, { 82, 0 }, { 98, 1 }, { 120, 2 }
+};
+
+#define NUM_MONEDAS_1 20
+static const u8 monedasPos1[NUM_MONEDAS_1][2] =
+{
+    { 13, 19 }, { 14, 19 }, { 22, 23 }, { 23, 23 }, { 32, 18 }, { 33, 18 },
+    { 46, 16 }, { 47, 16 }, { 55, 23 }, { 56, 23 }, { 62, 18 }, { 63, 18 },
+    { 77, 17 }, { 78, 17 }, { 84, 23 }, { 85, 23 }, { 91, 18 }, { 92, 18 },
+    { 112, 17 }, { 113, 17 }
+};
+
+#define NUM_ENEMIGOS_1 6
+static const u8 enemigosInicio1[NUM_ENEMIGOS_1][3] =
+{
+    { 18, 25, 0 }, { 40, 25, 1 }, { 54, 25, 0 }, { 72, 25, 2 }, { 82, 25, 1 }, { 104, 25, 0 }
+};
+
+/* --- NIVEL 2: SUBURBIO --- */
+#define NUM_TRAMOS_2 8
+static const u8 tramos2[NUM_TRAMOS_2][2] =
+{
+    { 40, 25 }, { 44, 0 }, { 75, 25 }, { 79, 0 }, { 102, 25 }, { 106, 0 }, { 127, 23 }
+};
+
+#define NUM_PLAT_2 6
+static const u8 plataformas2[NUM_PLAT_2][3] =
+{
+    { 18, 19, 5 }, { 41, 20, 4 }, { 58, 18, 5 }, { 76, 20, 4 }, { 92, 18, 5 }, { 103, 19, 5 }
+};
+
+#define NUM_MONEDAS_2 20
+static const u8 monedasPos2[NUM_MONEDAS_2][2] =
+{
+    { 10, 23 }, { 11, 23 }, { 19, 17 }, { 20, 17 }, { 30, 23 }, { 31, 23 },
+    { 42, 18 }, { 43, 18 }, { 50, 23 }, { 51, 23 }, { 59, 16 }, { 60, 16 },
+    { 68, 23 }, { 69, 23 }, { 77, 18 }, { 78, 18 }, { 93, 16 }, { 94, 16 },
+    { 115, 21 }, { 116, 21 }
+};
+
+#define NUM_ENEMIGOS_2 6
+static const u8 enemigosInicio2[NUM_ENEMIGOS_2][3] =
+{
+    { 22, 25, 0 }, { 36, 25, 2 }, { 52, 25, 1 }, { 70, 25, 0 }, { 88, 25, 2 }, { 112, 23, 1 }
+};
+
+#define COL_CONTROL_1 50
+#define COL_CONTROL_2 90
+#define COL_META      124
+
+#define MAX_MONEDAS 20
+#define MAX_ENEMIGOS 8
+
+static u8 monedaViva[MAX_MONEDAS];
+static u8 monedas = 0;
+
+typedef struct
+{
+    s16 x;
+    s16 y;
+    s16 dir;
+    u8 tipo;
+    u8 vivo;
+    u8 frame;
+    u8 tick;
+    Sprite* spr;
+} Enemigo;
+
+static Enemigo enemigos[MAX_ENEMIGOS];
+
+static u8 mapa[ALTO_T][ANCHO_T];
+static u8 sueloTop[ANCHO_T];
+
+/* ---------- Estado del jugador y Nivel ---------- */
+Sprite* jugador = NULL;
+s16 plx = 16;
+s16 ply = 100;
+s16 ply16;
+s16 vx = 0;
+s16 vy = 0;
+bool enSuelo = FALSE;
+bool mirandoIzq = FALSE;
+u8 estado = ESTADO_TITULO;
+u8 nivelActual = 1;
+u8 animActual = 255;
+u8 frameAnim = 0;
+u8 tickAnim = 0;
+s16 camx = 0;
+u16 frame = 0;
+s16 tiempo = TIEMPO_INICIAL;
+u8 contTiempo = 0;
+u8 vidas = MAX_VIDAS;
+s16 puntoControlX = 16;
+static u16 timerTransicion = 0;
+
+/* ---------- Menu de personajes ---------- */
+static Sprite* menuSpr[2];
+static u8 seleccion = 0;
+
+/* ---------- Entrada ---------- */
+static volatile u16 joyEstado = 0;
+static volatile u8 saltoPedido = 0;
+static volatile u8 startPedido = 0;
+static volatile u8 izqPedido = 0;
+static volatile u8 derPedido = 0;
+
+static void joyEvento(u16 joy, u16 cambio, u16 botones)
+{
+    if (joy != JOY_1) return;
+    joyEstado = botones;
+    if ((cambio & BOTON_SALTO) && (botones & BOTON_SALTO))   saltoPedido = 1;
+    if ((cambio & BUTTON_START) && (botones & BUTTON_START)) startPedido = 1;
+    if ((cambio & BUTTON_LEFT) && (botones & BUTTON_LEFT))   izqPedido = 1;
+    if ((cambio & BUTTON_RIGHT) && (botones & BUTTON_RIGHT)) derPedido = 1;
+}
+
+static void limpiarPedidos(void)
+{
+    saltoPedido = 0;
+    startPedido = 0;
+    izqPedido = 0;
+    derPedido = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* CONSTRUCCION DE NIVEL                                              */
+/* ------------------------------------------------------------------ */
+static void crearNivel(void)
+{
+    u16 x = 0, y, i, k;
+    memset(mapa, 0, sizeof(mapa));
+    memset(sueloTop, 0, sizeof(sueloTop));
+
+    if (nivelActual == 1)
+    {
+        for (i = 0; i < NUM_TRAMOS_1; i++)
+        {
+            while (x <= tramos1[i][0] && x < ANCHO_T)
+            {
+                u8 t = tramos1[i][1];
+                sueloTop[x] = t;
+                if (t)
+                {
+                    mapa[t][x] = 1;
+                    for (y = t + 1; y < ALTO_T; y++) mapa[y][x] = 2;
+                }
+                x++;
+            }
+        }
+        for (i = 0; i < NUM_PLAT_1; i++)
+        {
+            u8 largo = plataformas1[i][2];
+            for (k = 0; k < largo; k++)
+                mapa[plataformas1[i][1]][plataformas1[i][0] + k] = (k == 0) ? 3 : ((k == largo - 1) ? 5 : 4);
+        }
+    }
+    else
+    {
+        for (i = 0; i < NUM_TRAMOS_2; i++)
+        {
+            while (x <= tramos2[i][0] && x < ANCHO_T)
+            {
+                u8 t = tramos2[i][1];
+                sueloTop[x] = t;
+                if (t)
+                {
+                    mapa[t][x] = 1;
+                    for (y = t + 1; y < ALTO_T; y++) mapa[y][x] = 2;
+                }
+                x++;
+            }
+        }
+        for (i = 0; i < NUM_PLAT_2; i++)
+        {
+            u8 largo = plataformas2[i][2];
+            for (k = 0; k < largo; k++)
+                mapa[plataformas2[i][1]][plataformas2[i][0] + k] = (k == 0) ? 3 : ((k == largo - 1) ? 5 : 4);
+        }
+    }
+}
+
+static u16 tileDeMapa(u8 v, u16 x, u16 y)
+{
+    if (nivelActual == 1)
+    {
+        switch (v)
+        {
+            case 1:  return (x & 1) ? T_TOPE1 : T_TOPE0;
+            case 2:  return (((x * 3) + (y * 5)) % 4 == 0) ? T_LADR1 : T_LADR0;
+            case 3:  return T_PLAT_L;
+            case 4:  return T_PLAT_M;
+            default: return T_PLAT_R;
+        }
+    }
+    else
+    {
+        switch (v)
+        {
+            case 1:  return (x & 1) ? TS_TOPE1 : TS_TOPE0;
+            case 2:  return (((x * 3) + (y * 5)) % 4 == 0) ? TS_PIED1 : TS_PIED0;
+            case 3:  return TS_PLAT_L;
+            case 4:  return TS_PLAT_M;
+            default: return TS_PLAT_R;
+        }
+    }
+}
+
+static void poner(u16 x, u16 y, u16 id)
+{
+    VDP_setTileMapXY(BG_A, ATTR(id), x, y);
+}
+
+static void dibujarEscenario(void)
+{
+    u16 x, y, i;
+
+    for (y = 0; y < ALTO_T; y++)
+    {
+        for (x = 0; x < ANCHO_T; x++)
+        {
+            u16 tileFondo = (nivelActual == 1) ? fondoMapa[y][x & 63] : fondoSuburbio[y][x & 63];
+            if (tileFondo)
+                VDP_setTileMapXY(BG_B, ATTR(tileFondo), x, y);
+        }
+    }
+
+    for (y = 0; y < ALTO_T; y++)
+        for (x = 0; x < ANCHO_T; x++)
+            if (mapa[y][x])
+                poner(x, y, tileDeMapa(mapa[y][x], x, y));
+
+    if (nivelActual == 1)
+    {
+        for (i = 0; i < NUM_DECORACIONES_1; i++)
+        {
+            u16 c = decoraciones1[i][0];
+            u16 f = sueloTop[c];
+            if (f < 2) continue;
+            switch (decoraciones1[i][1])
+            {
+                case 0:
+                    poner(c, f - 1, T_FUEGO_L); poner(c + 1, f - 1, T_FUEGO_R);
+                    break;
+                case 1:
+                    poner(c, f - 1, T_ESCOMB_L); poner(c + 1, f - 1, T_ESCOMB_R);
+                    break;
+                case 2:
+                    poner(c, f - 1, T_LLAMA);
+                    break;
+                case 3:
+                    poner(c, f - 1, T_BARRIL);
+                    break;
+                default:
+                    poner(c, f - 2, T_FAROL_T);
+                    poner(c, f - 1, T_FAROL_B);
+                    break;
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* COLISIONES                                                         */
+/* ------------------------------------------------------------------ */
+static u8 celda(s16 tx, s16 ty)
+{
+    if (tx < 0 || tx >= ANCHO_T) return 1;
+    if (ty < 0 || ty >= ALTO_T) return 0;
+    return mapa[ty][tx];
+}
+
+static bool solido(s16 px, s16 py)
+{
+    return celda(px >> 3, py >> 3) != 0;
+}
+
+static bool solidoColumna(s16 x)
+{
+    s16 yy;
+    for (yy = ply; yy < ply + HB_ALTO - 1; yy += 8)
+        if (solido(x, yy)) return TRUE;
+    return solido(x, ply + HB_ALTO - 1);
+}
+
+static bool solidoFila(s16 y)
+{
+    return solido(plx + 1, y) || solido(plx + HB_ANCHO - 2, y);
+}
+
+static void moverX(void)
+{
+    plx += vx;
+
+    if (vx > 0)
+    {
+        s16 d = plx + HB_ANCHO - 1;
+        if (solidoColumna(d))
+            plx = ((d >> 3) << 3) - HB_ANCHO;
+    }
+    else if (vx < 0)
+    {
+        if (solidoColumna(plx))
+            plx = ((plx >> 3) + 1) << 3;
+    }
+}
+
+static void moverY(void)
+{
+    if (!enSuelo)
+    {
+        vy += GRAVEDAD;
+        if (vy > CAIDA_MAX) vy = CAIDA_MAX;
+    }
+
+    ply16 += vy;
+    ply = ply16 >> 4;
+
+    if (vy > 0)
+    {
+        s16 pie = ply + HB_ALTO - 1;
+        if (solidoFila(pie))
+        {
+            ply = ((pie >> 3) << 3) - HB_ALTO;
+            ply16 = ply << 4;
+            vy = 0;
+        }
+    }
+    else if (vy < 0)
+    {
+        if (solidoFila(ply))
+        {
+            ply = ((ply >> 3) + 1) << 3;
+            ply16 = ply << 4;
+            vy = 0;
+        }
+    }
+
+    enSuelo = (vy >= 0) && solidoFila(ply + HB_ALTO);
+    if (enSuelo) vy = 0;
+}
+
+static void reaparecer(void)
+{
+    plx = puntoControlX;
+    ply = 60;
+    ply16 = ply << 4;
+    vx = 0;
+    vy = 0;
+    enSuelo = FALSE;
+}
+
+/* ------------------------------------------------------------------ */
+/* HUD                                                                */
+/* ------------------------------------------------------------------ */
+static void hudActualizar(void)
+{
+    char buf[8];
+
+    intToStr(monedas, buf, 2);
+    VDP_drawTextBG(WINDOW, buf, 2, 1);
+
+    intToStr(vidas, buf, 1);
+    VDP_drawTextBG(WINDOW, buf, 10, 1);
+
+    intToStr(tiempo, buf, 3);
+    VDP_drawTextBG(WINDOW, buf, 31, 1);
+}
+
+static void hudCrear(void)
+{
+    VDP_setWindowHPos(FALSE, 0);
+    VDP_setWindowVPos(FALSE, 2);
+
+    VDP_drawTextBG(WINDOW, seleccion == 0 ? NOMBRE_1 : NOMBRE_2, 1, 0);
+    VDP_drawTextBG(WINDOW, "x", 1, 1);
+    VDP_drawTextBG(WINDOW, "LIVES", 9, 0);
+    VDP_drawTextBG(WINDOW, "x", 9, 1);
+    VDP_drawTextBG(WINDOW, "WORLD", 15, 0);
+
+    VDP_drawTextBG(WINDOW, nivelActual == 1 ? "1-1" : "1-2", 15, 1);
+    VDP_drawTextBG(WINDOW, "TIME", 31, 0);
+    hudActualizar();
+}
+
+static void hudOcultar(void)
+{
+    VDP_setWindowVPos(FALSE, 0);
+}
+
+/* ------------------------------------------------------------------ */
+/* MONEDAS                                                            */
+/* ------------------------------------------------------------------ */
+static void reiniciarMonedas(void)
+{
+    u8 i;
+    monedas = 0;
+    u8 maxM = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
+
+    for (i = 0; i < maxM; i++)
+    {
+        monedaViva[i] = 1;
+        u8 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
+        u8 my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
+        poner(mx, my, T_MONEDA_T);
+        poner(mx, my + 1, T_MONEDA_B);
+    }
+}
+
+static void recogerMonedas(void)
+{
+    u8 i;
+    u8 maxM = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
+
+    for (i = 0; i < maxM; i++)
+    {
+        s16 cx, cy;
+        if (!monedaViva[i]) continue;
+
+        u8 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
+        u8 my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
+
+        cx = mx * 8;
+        cy = my * 8;
+        if (plx + HB_ANCHO - 2 > cx && plx + 2 < cx + 8 &&
+            ply + HB_ALTO > cy && ply < cy + 16)
+        {
+            monedaViva[i] = 0;
+            VDP_clearTileMapRect(BG_A, mx, my, 1, 2);
+            if (monedas < 99) monedas++;
+            hudActualizar();
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* ENEMIGOS                                                           */
+/* ------------------------------------------------------------------ */
+static void resetEnemigos(void)
+{
+    u8 i;
+    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
+
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+    {
+        if (enemigos[i].spr)
+        {
+            SPR_releaseSprite(enemigos[i].spr);
+            enemigos[i].spr = NULL;
+        }
+    }
+
+    for (i = 0; i < maxE; i++)
+    {
+        u8 tipo = (nivelActual == 1) ? enemigosInicio1[i][2] : enemigosInicio2[i][2];
+        u8 col  = (nivelActual == 1) ? enemigosInicio1[i][0] : enemigosInicio2[i][0];
+        u8 fil  = (nivelActual == 1) ? enemigosInicio1[i][1] : enemigosInicio2[i][1];
+
+        enemigos[i].tipo = tipo;
+        enemigos[i].x = col * 8;
+        enemigos[i].y = fil * 8 - alturaEnemigo[tipo];
+        enemigos[i].dir = -1;
+        enemigos[i].vivo = 1;
+        enemigos[i].frame = 0;
+        enemigos[i].tick = 0;
+
+        enemigos[i].spr = SPR_addSprite(defsEnemigo[tipo], 0, 0, TILE_ATTR(PAL2, 0, FALSE, FALSE));
+        SPR_setVisibility(enemigos[i].spr, HIDDEN);
+    }
+}
+
+static void ocultarEnemigos(void)
+{
+    u8 i;
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+        if (enemigos[i].spr) SPR_setVisibility(enemigos[i].spr, HIDDEN);
+}
+
+static void moverEnemigos(void)
+{
+    u8 i;
+    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
+
+    for (i = 0; i < maxE; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        s16 nx, frente, alto, ancho;
+        if (!e->vivo || e->tipo == 2) continue;
+        if (e->tipo == 1 && (frame & 1)) continue;
+
+        ancho = anchoEnemigo[e->tipo];
+        alto = alturaEnemigo[e->tipo];
+        nx = e->x + e->dir;
+        frente = (e->dir > 0) ? nx + ancho - 1 : nx;
+        if (solido(frente, e->y + alto / 2) || !solido(frente, e->y + alto))
+            e->dir = -e->dir;
+        else
+            e->x = nx;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* VIDAS Y GAME OVER                                                  */
+/* ------------------------------------------------------------------ */
+static void gameOver(void)
+{
+    u16 x, y;
+
+    estado = ESTADO_GAMEOVER;
+    limpiarPedidos();
+    MUSICA_STOP();
+
+    hudOcultar();
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    if (jugador) SPR_setVisibility(jugador, HIDDEN);
+    ocultarEnemigos();
+
+    for (y = 0; y < GAMEOVER_ALTO_T; y++)
+        for (x = 0; x < GAMEOVER_ANCHO_T; x++)
+            if (gameoverMapa[y][x])
+                poner(GO_X + x, GO_Y + y, gameoverMapa[y][x]);
+
+    VDP_drawText("START: play again", 11, 14);
+    VDP_drawText("A/B/C: change character", 8, 16);
+}
+
+static void morir(void)
+{
+    if (vidas > 0) vidas--;
+    if (vidas == 0)
+    {
+        gameOver();
+        return;
+    }
+    reaparecer();
+    resetEnemigos();
+    tiempo = TIEMPO_INICIAL;
+    contTiempo = 0;
+    hudActualizar();
+}
+
+static void nuevaPartida(void)
+{
+    vidas = MAX_VIDAS;
+    puntoControlX = 16;
+    tiempo = TIEMPO_INICIAL;
+    contTiempo = 0;
+    animActual = 255;
+    reaparecer();
+    resetEnemigos();
+    reiniciarMonedas();
+    dibujarEscenario(); /* Limpia cualquier texto residual de Game Over en el mapa */
+    if (jugador) SPR_setVisibility(jugador, VISIBLE);
+    hudCrear();
+    limpiarPedidos();
+    estado = ESTADO_JUEGO;
+
+    MUSICA_STOP();
+    if (nivelActual == 1)
+        MUSICA_PLAY(musicaNivel1);
+    else
+        MUSICA_PLAY(musicaNivel2);
+}
+
+static void chocarEnemigos(void)
+{
+    u8 i;
+    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
+
+    for (i = 0; i < maxE; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        s16 ancho, alto, izq, der, arriba, abajo;
+        if (!e->vivo) continue;
+
+        ancho = anchoEnemigo[e->tipo];
+        alto = alturaEnemigo[e->tipo];
+        izq = e->x + 5;
+        der = e->x + ancho - 5;
+        abajo = e->y + alto;
+        if (e->tipo == 2)
+            arriba = (e->frame == 0) ? e->y + alto - 12 : e->y + 3;
+        else
+            arriba = e->y + 4;
+
+        if (plx + HB_ANCHO - 3 > izq && plx + 3 < der &&
+            ply + HB_ALTO > arriba && ply < abajo)
+        {
+            if (e->tipo == 0 && vy > 0 && ply + HB_ALTO - 1 < e->y + 14)
+            {
+                e->vivo = 0;
+                SPR_setVisibility(e->spr, HIDDEN);
+                vy = REBOTE;
+                enSuelo = FALSE;
+            }
+            else
+            {
+                morir();
+                return;
+            }
+        }
+    }
+}
+
+static void dibujarEnemigos(void)
+{
+    u8 i;
+    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
+
+    for (i = 0; i < maxE; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        s16 sx = e->x - camx;
+        u8 duracion;
+        if (!e->vivo || !e->spr) continue;
+
+        e->tick++;
+        duracion = (e->tipo == 2 && e->frame == 0) ? 60 : velFrameEnemigo[e->tipo];
+        if (e->tick >= duracion)
+        {
+            e->tick = 0;
+            e->frame++;
+            if (e->frame >= framesEnemigo[e->tipo]) e->frame = 0;
+            SPR_setAnimAndFrame(e->spr, 0, e->frame);
+        }
+        if (e->tipo == 0) SPR_setHFlip(e->spr, e->dir > 0);
+
+        if (sx > -(s16)anchoEnemigo[e->tipo] && sx < PANTALLA_W)
+        {
+            SPR_setVisibility(e->spr, VISIBLE);
+            SPR_setPosition(e->spr, sx, e->y);
+        }
+        else
+            SPR_setVisibility(e->spr, HIDDEN);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* CONTROLES                                                          */
+/* ------------------------------------------------------------------ */
+static void leerControles(void)
+{
+    u16 botones = joyEstado;
+
+    vx = 0;
+    if (botones & BUTTON_RIGHT)       { vx =  VEL_X; mirandoIzq = FALSE; }
+    else if (botones & BUTTON_LEFT) { vx = -VEL_X; mirandoIzq = TRUE;  }
+
+    if (saltoPedido)
+    {
+        saltoPedido = 0;
+        if (enSuelo)
+        {
+            vy = VEL_SALTO;
+            enSuelo = FALSE;
+        }
+    }
+    if (!(botones & BOTON_SALTO) && vy < CORTE_SALTO)
+        vy = CORTE_SALTO;
+}
+
+/* ------------------------------------------------------------------ */
+/* TITULO, MENU, PAUSA, FINAL Y CREDITOS                              */
+/* ------------------------------------------------------------------ */
+static void dibujarTitulo(void)
+{
+    u16 x, y;
+    for (y = 0; y < TITULO_ALTO_T; y++)
+        for (x = 0; x < TITULO_ANCHO_T; x++)
+            if (tituloMapa[y][x])
+                poner(TIT_X + x, TIT_Y + y, tituloMapa[y][x]);
+}
+
+static void borrarTitulo(void)
+{
+    VDP_clearTileMapRect(BG_A, TIT_X, TIT_Y, TITULO_ANCHO_T, TITULO_ALTO_T);
+    VDP_clearTileMapRect(BG_A, 13, 14, 14, 1);
+}
+
+static void dibujarNombres(void)
+{
+    VDP_drawText(seleccion == 0 ? "> " NOMBRE_1 " <" : "  " NOMBRE_1 "  ", 7, 19);
+    VDP_drawText(seleccion == 1 ? "> " NOMBRE_2 " <" : "  " NOMBRE_2 "  ", 23, 19);
+}
+
+static void animarMenu(void)
+{
+    SPR_setAnim(menuSpr[0], seleccion == 0 ? 1 : 0);
+    SPR_setAnim(menuSpr[1], seleccion == 1 ? 1 : 0);
+}
+
+static void entrarMenu(void)
+{
+    borrarTitulo();
+    limpiarPedidos();
+    MUSICA_STOP();
+
+    nivelActual = 1;
+
+    PAL_setPalette(PAL0, paletaCiudad, CPU);
+    VDP_loadTileData(tilesCiudad, TILE_BASE, NUM_TILES_CIUDAD, CPU);
+
+    camx = 0;
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    crearNivel();
+    dibujarEscenario();
+
+    if (jugador)
+    {
+        SPR_releaseSprite(jugador);
+        jugador = NULL;
+    }
+    ocultarEnemigos();
+
+    VDP_drawText("SELECT PLAYER", 13, 6);
+
+    menuSpr[0] = SPR_addSprite(&sprDexter,  80, 168, TILE_ATTR(PAL1, 0, FALSE, FALSE));
+    menuSpr[1] = SPR_addSprite(&sprNoodles, 208, 168, TILE_ATTR(PAL3, 0, FALSE, FALSE));
+    animarMenu();
+    dibujarNombres();
+
+    estado = ESTADO_MENU;
+}
+
+static void volverAlMenu(void)
+{
+    hudOcultar();
+    ocultarEnemigos();
+
+    VDP_clearTileMapRect(BG_A, COL_PANT_MAX + 8, 8, 24, 12);
+    VDP_clearTileMapRect(BG_A, GO_X, GO_Y, GAMEOVER_ANCHO_T, GAMEOVER_ALTO_T);
+    VDP_clearTileMapRect(BG_A, 8, 16, 24, 1);
+
+    if (jugador)
+    {
+        SPR_releaseSprite(jugador);
+        jugador = NULL;
+    }
+
+    entrarMenu();
+}
+
+static void iniciarJuego(void)
+{
+    jugador = menuSpr[seleccion];
+    SPR_releaseSprite(menuSpr[1 - seleccion]);
+
+    VDP_clearTileMapRect(BG_A, 11, 6, 18, 1);
+    VDP_clearTileMapRect(BG_A, 5, 8, 30, 1);
+    VDP_clearTileMapRect(BG_A, 7, 19, 11, 1);
+    VDP_clearTileMapRect(BG_A, 23, 19, 11, 1);
+
+    nuevaPartida();
+}
+
+static void pasarSiguienteNivel(void)
+{
+    nivelActual = 2;
+    puntoControlX = 16;
+    tiempo = TIEMPO_INICIAL;
+    contTiempo = 0;
+
+    PAL_setPalette(PAL0, paletaSuburbio, CPU);
+    VDP_loadTileData(tilesSuburbio, TILE_BASE, NUM_TILES_SUBURBIO, CPU);
+
+    crearNivel();
+    reaparecer();
+    resetEnemigos();
+    reiniciarMonedas();
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    dibujarEscenario();
+    hudCrear();
+
+    MUSICA_STOP();
+    MUSICA_PLAY(musicaNivel2);
+
+    estado = ESTADO_JUEGO;
+}
+
+static void mostrarPausa(void)
+{
+    u16 posX = (camx / 8) + 17;
+    VDP_drawText("PAUSE", posX, 12);
+    MUSICA_PAUSE();
+}
+
+static void borrarPausa(void)
+{
+    u16 posX = (camx / 8) + 17;
+    VDP_clearTileMapRect(BG_A, posX, 12, 5, 1);
+    MUSICA_RESUME();
+}
+
+static void mostrarFinal(void)
+{
+    char bufVidas[16];
+    char bufMonedas[16];
+
+    hudOcultar();
+
+    VDP_drawText("CONGRATULATIONS!", COL_PANT_MAX + 12, 8);
+
+    strcpy(bufVidas, "LIVES LEFT: ");
+    intToStr(vidas, bufVidas + strlen(bufVidas), 1);
+    VDP_drawText(bufVidas, COL_PANT_MAX + 13, 11);
+
+    strcpy(bufMonedas, "COINS: ");
+    intToStr(monedas, bufMonedas + strlen(bufMonedas), 2);
+    strcat(bufMonedas, "/32");
+    VDP_drawText(bufMonedas, COL_PANT_MAX + 13, 13);
+}
+
+static void mostrarCreditos(void)
+{
+    hudOcultar();
+    ocultarEnemigos();
+    if (jugador) SPR_setVisibility(jugador, HIDDEN);
+
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    VDP_drawText("--- CREDITS ---", 12, 4);
+
+    VDP_drawText("GAME DESIGN", 14, 8);
+    VDP_drawText("urchi87", 16, 10);
+
+    VDP_drawText("PROGRAMMING", 14, 13);
+    VDP_drawText("urchi87", 16, 15);
+
+    VDP_drawText("GRAPHICS & ART", 13, 18);
+    VDP_drawText("urchi87", 16, 20);
+
+    VDP_drawText("THANKS FOR PLAYING!", 10, 24);
+
+    limpiarPedidos();
+    timerTransicion = 300;
+    estado = ESTADO_CREDITOS;
+}
+
+/* ------------------------------------------------------------------ */
+/* ANIMACION + CAMARA                                                 */
+/* ------------------------------------------------------------------ */
+static void actualizarSprite(void)
+{
+    u8 anim;
+    if (!enSuelo)       anim = (vy < 0) ? ANIM_SALTO : ANIM_CAIDA;
+    else if (vx != 0)   anim = ANIM_CORRER;
+    else                anim = ANIM_QUIETO;
+
+    if (anim != animActual)
+    {
+        animActual = anim;
+        frameAnim = 0;
+        tickAnim = 0;
+        SPR_setAnimAndFrame(jugador, anim, 0);
+    }
+    else if (numFramesAnim[anim] > 1)
+    {
+        tickAnim++;
+        if (tickAnim >= velAnim[anim])
+        {
+            tickAnim = 0;
+            frameAnim++;
+            if (frameAnim >= numFramesAnim[anim]) frameAnim = 0;
+            SPR_setAnimAndFrame(jugador, anim, frameAnim);
+        }
+    }
+    SPR_setHFlip(jugador, mirandoIzq);
+
+    camx = plx + HB_ANCHO / 2 - PANTALLA_W / 2;
+    if (camx < 0) camx = 0;
+    if (camx > NIVEL_PX - PANTALLA_W) camx = NIVEL_PX - PANTALLA_W;
+
+    VDP_setHorizontalScroll(BG_A, -camx);
+    VDP_setHorizontalScroll(BG_B, -(camx >> 1));
+
+    SPR_setPosition(jugador, plx - camx - SPR_OFF_X, ply - SPR_OFF_Y);
+    dibujarEnemigos();
+}
+
+int main(bool hard)
+{
+    bool mostrarStart = FALSE;
+    u8 i;
+
+    VDP_setPlaneSize(128, 32, TRUE);
+
+    JOY_init();
+    JOY_setEventHandler(&joyEvento);
+
+    PAL_setPalette(PAL0, paletaCiudad, CPU);
+    VDP_setBackgroundColor(4);
+
+    SPR_init();
+    PAL_setPalette(PAL1, defsPersonaje[0]->palette->data, CPU);
+    PAL_setPalette(PAL3, defsPersonaje[1]->palette->data, CPU);
+    PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);
+    VDP_loadTileData(tilesCiudad, TILE_BASE, NUM_TILES_CIUDAD, CPU);
+
+    for (i = 0; i < MAX_ENEMIGOS; i++) enemigos[i].spr = NULL;
+
+    crearNivel();
+    dibujarEscenario();
+    dibujarTitulo();
+    reaparecer();
+    /* Nota: no se llama a resetEnemigos() aquí para evitar enemigos flotando en el título */
+
+    while (1)
+    {
+        switch (estado)
+        {
+            case ESTADO_TITULO:
+                saltoPedido = 0;
+                izqPedido = 0;
+                derPedido = 0;
+                if ((frame & 31) == 0)
+                {
+                    mostrarStart = !mostrarStart;
+                    if (mostrarStart) VDP_drawText("PRESS START", 13, 14);
+                    else VDP_clearTileMapRect(BG_A, 13, 14, 14, 1);
+                }
+                if (startPedido)
+                {
+                    entrarMenu();
+                }
+                break;
+
+            case ESTADO_MENU:
+                if (izqPedido)
+                {
+                    izqPedido = 0;
+                    if (seleccion != 0) { seleccion = 0; animarMenu(); dibujarNombres(); }
+                }
+                if (derPedido)
+                {
+                    derPedido = 0;
+                    if (seleccion != 1) { seleccion = 1; animarMenu(); dibujarNombres(); }
+                }
+                if (startPedido || saltoPedido)
+                    iniciarJuego();
+                break;
+
+            case ESTADO_JUEGO:
+                if (startPedido)
+                {
+                    startPedido = 0;
+                    mostrarPausa();
+                    estado = ESTADO_PAUSA;
+                    break;
+                }
+
+                leerControles();
+                moverX();
+                moverY();
+                moverEnemigos();
+                chocarEnemigos();
+                if (estado != ESTADO_JUEGO) break;
+                recogerMonedas();
+
+                contTiempo++;
+                if (contTiempo >= 60)
+                {
+                    contTiempo = 0;
+                    tiempo--;
+                    hudActualizar();
+                    if (tiempo <= 0) morir();
+                }
+                if (estado != ESTADO_JUEGO) break;
+
+                if (ply > PANTALLA_H + 32)
+                    morir();
+                if (estado != ESTADO_JUEGO) break;
+
+                if (plx > COL_CONTROL_1 * 8 && puntoControlX < COL_CONTROL_1 * 8)
+                    puntoControlX = COL_CONTROL_1 * 8;
+                if (plx > COL_CONTROL_2 * 8 && puntoControlX < COL_CONTROL_2 * 8)
+                    puntoControlX = COL_CONTROL_2 * 8;
+
+                if (plx > (COL_META - 1) * 8)
+                {
+                    vx = 0;
+                    if (nivelActual == 1)
+                    {
+                        pasarSiguienteNivel();
+                    }
+                    else
+                    {
+                        mostrarFinal();
+                        limpiarPedidos();
+                        timerTransicion = 180;
+                        estado = ESTADO_FIN;
+                    }
+                }
+                actualizarSprite();
+                break;
+
+            case ESTADO_PAUSA:
+                if (startPedido)
+                {
+                    startPedido = 0;
+                    borrarPausa();
+                    estado = ESTADO_JUEGO;
+                }
+                break;
+
+            case ESTADO_FIN:
+                vx = 0;
+                moverX();
+                moverY();
+                actualizarSprite();
+
+                if (timerTransicion > 0)
+                {
+                    timerTransicion--;
+                }
+                else
+                {
+                    mostrarCreditos();
+                }
+                break;
+
+            case ESTADO_CREDITOS:
+                if (timerTransicion > 0)
+                {
+                    timerTransicion--;
+                }
+
+                if (timerTransicion == 0 || startPedido || saltoPedido)
+                {
+                    volverAlMenu();
+                }
+                break;
+
+            default: /* ESTADO_GAMEOVER */
+                if (startPedido)
+                {
+                    startPedido = 0;
+                    VDP_clearTileMapRect(BG_A, GO_X, GO_Y, GAMEOVER_ANCHO_T, GAMEOVER_ALTO_T);
+                    VDP_clearTileMapRect(BG_A, 11, 14, 17, 1);
+                    VDP_clearTileMapRect(BG_A, 8, 16, 24, 1);
+                    nuevaPartida();
+                }
+                else if (saltoPedido)
+                {
+                    saltoPedido = 0;
+                    volverAlMenu();
+                }
+                break;
+        }
+
+        SPR_update();
+        SYS_doVBlankProcess();
+        frame++;
+    }
+
+    return 0;
+}
