@@ -2,7 +2,7 @@
 #define _RES_RESOURCES_H_
 
 extern const u8 musicaNivel1[29184];
-extern const u8 musicaNivel2[36352];
+extern const u8 musicaNivel2[19712];
 extern const SpriteDefinition sprDexter;
 extern const SpriteDefinition sprNoodles;
 extern const SpriteDefinition sprEnemigo;

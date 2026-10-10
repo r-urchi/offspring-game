@@ -28,14 +28,14 @@
 
 /* ---------- Fisica ---------- */
 #define VEL_X       3
-#define GRAVEDAD    6
+#define GRAVEDAD    5
 #define VEL_SALTO   (-100)
 #define CORTE_SALTO (-40)
 #define CAIDA_MAX   128
 #define REBOTE      (-70)
 
 #define BOTON_SALTO (BUTTON_A | BUTTON_B | BUTTON_C)
-#define TIEMPO_INICIAL 400
+#define TIEMPO_INICIAL 100
 #define MAX_VIDAS   5
 
 /* ---------- Musica ---------- */
@@ -490,9 +490,7 @@ static void hudCrear(void)
     VDP_drawTextBG(WINDOW, "x", 1, 1);
     VDP_drawTextBG(WINDOW, "LIVES", 9, 0);
     VDP_drawTextBG(WINDOW, "x", 9, 1);
-    VDP_drawTextBG(WINDOW, "WORLD", 15, 0);
 
-    VDP_drawTextBG(WINDOW, nivelActual == 1 ? "1-1" : "1-2", 15, 1);
     VDP_drawTextBG(WINDOW, "TIME", 31, 0);
     hudActualizar();
 }
