@@ -2,10 +2,11 @@
 #include <resources.h>
 #include "ciudad.h"     /* tiles, paleta, fondo, titulo y game over (generado) */
 #include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
+#include "carretera.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
-   Mundo 1-1 (Ciudad) y Mundo 1-2 (Suburbio).
+   Mundo 1-1 (Ciudad), 1-2 (Suburbio) y 1-3 (Carretera, estilo Crazy Taxi).
    ------------------------------------------------------------------ */
 
 /* ---------- Nombres que aparecen en el menu y en el HUD ---------- */
@@ -38,8 +39,23 @@
 #define TIEMPO_INICIAL 100
 #define MAX_VIDAS   5
 
+/* ---------- Nivel 3: carretera (taxi) ---------- */
+#define DIST_META       6000    /* px de recorrido hasta la linea de meta */
+#define DIST_CONTROL_1  2000    /* puntos de control (distancia) */
+#define DIST_CONTROL_2  4000
+#define TAXI_ALTO       40
+#define VEL_TAXI_NORMAL 3       /* px por frame */
+#define VEL_TAXI_TURBO  5       /* manteniendo DERECHA */
+#define VEL_TAXI_FRENO  1       /* manteniendo IZQUIERDA */
+#define CARRIL_MIN      172     /* y de las ruedas del carril de arriba */
+#define CARRIL_MAX      216     /* y de las ruedas del carril de abajo */
+#define BANDA_COLISION  14      /* diferencia de "profundidad" para que haya choque */
+#define SPAWN_ADELANTE  340     /* a que distancia delante del taxi aparecen los enemigos */
+#define INVUL_FRAMES    90
+
 /* ---------- Musica ---------- */
 #define MUSICA 1
+#define MUSICA_NIVEL3 musicaNivel3
 
 #if MUSICA == 1
     #define MUSICA_PLAY(track)    XGM_startPlay(track)
@@ -184,6 +200,25 @@ static const u8 enemigosInicio2[NUM_ENEMIGOS_2][3] =
 #define COL_CONTROL_2 90
 #define COL_META      124
 
+/* --- NIVEL 3: CARRETERA ---
+   x en px desde el inicio, carril (0 = arriba, 1 = medio, 2 = abajo), tipo de enemigo (0-5).
+   Sin enemigos cerca de los puntos de control (2000 y 4000). */
+static const u16 obstaculos3[][3] =
+{
+    {  500, 1, 0 }, {  850, 0, 1 }, { 1200, 2, 2 }, { 1550, 1, 3 }, { 1850, 0, 4 },
+    { 2300, 1, 5 }, { 2650, 2, 0 }, { 3000, 0, 1 }, { 3350, 1, 2 }, { 3700, 2, 4 },
+    { 4300, 1, 3 }, { 4650, 0, 5 }, { 5000, 2, 0 }, { 5350, 1, 1 }, { 5650, 0, 2 }
+};
+#define NUM_OBST_3 ((u16)(sizeof(obstaculos3) / sizeof(obstaculos3[0])))
+
+static const s16 carrilY[3] = { 172, 194, 216 };
+/* cuantos px por frame avanza cada enemigo hacia el taxi (viene de frente) */
+static const u8 velCarretera[6] = { 1, 2, 0, 1, 1, 2 };
+
+/* decoracion de la vereda (columna del plano, que se repite cada 1024 px) */
+static const u8 palmeras3[] = { 6, 34, 60, 92, 118 };
+static const u8 faroles3[]  = { 20, 48, 76, 104 };
+
 #define MAX_MONEDAS 20
 #define MAX_ENEMIGOS 8
 
@@ -199,6 +234,8 @@ typedef struct
     u8 vivo;
     u8 frame;
     u8 tick;
+    s16 base;   /* nivel 3: y de los pies (profundidad en la calle) */
+    u8 aux;     /* nivel 3: fase para el movimiento */
     Sprite* spr;
 } Enemigo;
 
@@ -228,6 +265,24 @@ u8 contTiempo = 0;
 u8 vidas = MAX_VIDAS;
 s16 puntoControlX = 16;
 static u16 timerTransicion = 0;
+
+/* ---------- Estado del nivel 3 ---------- */
+static s16 distancia = 0;               /* px recorridos */
+static s16 velTaxi = VEL_TAXI_NORMAL;
+static s16 taxiX = 60;                  /* posicion en pantalla */
+static s16 taxiBase = 194;              /* y de las ruedas */
+static u16 invul = 0;
+static u16 sigObst = 0;
+static u8 metaDibujada = 0;
+static s16 distControl = 0;
+
+static void hudActualizar(void);
+static void hudCrear(void);
+static void resetEnemigos(void);
+static void morir(void);
+static void reaparecer3(void);
+static void prepararCarretera(void);
+static void mostrarFinal(void);
 
 /* ---------- Menu de personajes ---------- */
 static Sprite* menuSpr[2];
@@ -346,9 +401,79 @@ static void poner(u16 x, u16 y, u16 id)
     VDP_setTileMapXY(BG_A, ATTR(id), x, y);
 }
 
+/* una columna de vereda + calle (BG_A) */
+static void dibujarColumnaRuta(u16 x)
+{
+    u16 y, t, h;
+    poner(x, 16, (x & 3) < 2 ? TC_ACERA_A : TC_ACERA_B);
+    poner(x, 17, TC_CORDON);
+    for (y = 18; y < ALTO_T; y++)
+    {
+        t = TC_ASFALTO_A;
+        h = (x * 7 + y * 13) % 11;
+        if (h == 0) t = TC_ASFALTO_B; else if (h == 5) t = TC_ASFALTO_C;
+        if (y == 22 && (x & 3) < 2) t = TC_DASH_A;
+        if (y == 25 && (x & 3) < 2) t = TC_DASH_B;
+        poner(x, y, t);
+    }
+}
+
+static void dibujarCarretera(void)
+{
+    u16 x, y, i, c;
+
+    for (y = 0; y < ALTO_T; y++)
+        for (x = 0; x < ANCHO_T; x++)
+            VDP_setTileMapXY(BG_B, ATTR(fondoCarretera[y][x & 63]), x, y);
+
+    for (x = 0; x < ANCHO_T; x++)
+        dibujarColumnaRuta(x);
+
+    for (i = 0; i < sizeof(palmeras3); i++)
+    {
+        c = palmeras3[i];
+        for (y = 0; y < 4; y++)
+        {
+            poner(c,     12 + y, TC_PALMA_00 + y * 2);
+            poner(c + 1, 12 + y, TC_PALMA_00 + y * 2 + 1);
+        }
+    }
+    for (i = 0; i < sizeof(faroles3); i++)
+    {
+        c = faroles3[i];
+        for (y = 0; y < 3; y++)
+            poner(c, 13 + y, TC_FAROL_0 + y);
+    }
+}
+
+static void dibujarMeta(void)
+{
+    u16 x = (DIST_META >> 3) & 127, y;
+    for (y = 18; y < ALTO_T; y++)
+    {
+        poner(x,     y, (y & 1) ? TC_META_B : TC_META_A);
+        poner(x + 1, y, (y & 1) ? TC_META_A : TC_META_B);
+    }
+    metaDibujada = 1;
+}
+
+static void borrarMeta(void)
+{
+    u16 x = (DIST_META >> 3) & 127;
+    dibujarColumnaRuta(x);
+    dibujarColumnaRuta(x + 1);
+    metaDibujada = 0;
+}
+
 static void dibujarEscenario(void)
 {
     u16 x, y, i;
+
+    if (nivelActual == 3)
+    {
+        dibujarCarretera();
+        return;
+    }
 
     for (y = 0; y < ALTO_T; y++)
     {
@@ -514,8 +639,18 @@ static void hudActualizar(void)
 {
     char buf[8];
 
-    intToStr(monedas, buf, 2);
-    VDP_drawTextBG(WINDOW, buf, 2, 1);
+    if (nivelActual == 3)
+    {
+        s16 pct = distancia / (DIST_META / 100);
+        if (pct > 100) pct = 100;
+        intToStr(pct, buf, 3);
+        VDP_drawTextBG(WINDOW, buf, 18, 1);
+    }
+    else
+    {
+        intToStr(monedas, buf, 2);
+        VDP_drawTextBG(WINDOW, buf, 2, 1);
+    }
 
     intToStr(vidas, buf, 1);
     VDP_drawTextBG(WINDOW, buf, 10, 1);
@@ -528,9 +663,19 @@ static void hudCrear(void)
 {
     VDP_setWindowHPos(FALSE, 0);
     VDP_setWindowVPos(FALSE, 2);
+    VDP_clearTileMapRect(WINDOW, 0, 0, 40, 2);
 
-    VDP_drawTextBG(WINDOW, seleccion == 0 ? NOMBRE_1 : NOMBRE_2, 1, 0);
-    VDP_drawTextBG(WINDOW, "x", 1, 1);
+    if (nivelActual == 3)
+    {
+        VDP_drawTextBG(WINDOW, "TAXI", 1, 0);
+        VDP_drawTextBG(WINDOW, "DIST", 18, 0);
+        VDP_drawTextBG(WINDOW, "%", 21, 1);
+    }
+    else
+    {
+        VDP_drawTextBG(WINDOW, seleccion == 0 ? NOMBRE_1 : NOMBRE_2, 1, 0);
+        VDP_drawTextBG(WINDOW, "x", 1, 1);
+    }
     VDP_drawTextBG(WINDOW, "LIVES", 9, 0);
     VDP_drawTextBG(WINDOW, "x", 9, 1);
 
@@ -603,6 +748,12 @@ static void resetEnemigos(void)
             SPR_releaseSprite(enemigos[i].spr);
             enemigos[i].spr = NULL;
         }
+    }
+
+    if (nivelActual == 3)
+    {
+        for (i = 0; i < MAX_ENEMIGOS; i++) enemigos[i].vivo = 0;
+        return;
     }
 
     for (i = 0; i < maxE; i++)
@@ -688,8 +839,15 @@ static void morir(void)
         gameOver();
         return;
     }
-    reaparecer();
-    resetEnemigos();
+    if (nivelActual == 3)
+    {
+        reaparecer3();
+    }
+    else
+    {
+        reaparecer();
+        resetEnemigos();
+    }
     tiempo = TIEMPO_INICIAL;
     contTiempo = 0;
     hudActualizar();
@@ -702,20 +860,29 @@ static void nuevaPartida(void)
     tiempo = TIEMPO_INICIAL;
     contTiempo = 0;
     animActual = 255;
-    reaparecer();
-    resetEnemigos();
-    reiniciarMonedas();
-    dibujarEscenario(); /* Limpia cualquier texto residual de Game Over en el mapa */
     if (jugador) SPR_setVisibility(jugador, VISIBLE);
-    hudCrear();
-    limpiarPedidos();
+    if (nivelActual == 3)
+    {
+        prepararCarretera();
+    }
+    else
+    {
+        reaparecer();
+        resetEnemigos();
+        reiniciarMonedas();
+        dibujarEscenario(); /* Limpia cualquier texto residual de Game Over en el mapa */
+        hudCrear();
+        limpiarPedidos();
+    }
     estado = ESTADO_JUEGO;
 
     MUSICA_STOP();
     if (nivelActual == 1)
         MUSICA_PLAY(musicaNivel1);
-    else
+    else if (nivelActual == 2)
         MUSICA_PLAY(musicaNivel2);
+    else
+        MUSICA_PLAY(MUSICA_NIVEL3);
 }
 
 static void chocarEnemigos(void)
@@ -792,6 +959,270 @@ static void dibujarEnemigos(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* NIVEL 3: CARRETERA (taxi)                                          */
+/* ------------------------------------------------------------------ */
+
+/* texto fijo en pantalla sobre el plano A que scrollea (col/fila de pantalla) */
+static void textoRuta(const char* txt, u16 col, u16 fila)
+{
+    u16 base = ((distancia & 1023) >> 3) + col;
+    char c[2];
+    c[1] = 0;
+    while (*txt)
+    {
+        c[0] = *txt++;
+        VDP_drawText(c, base & 127, fila);
+        base++;
+    }
+}
+
+static void borrarTextoRuta(u16 n, u16 col, u16 fila)
+{
+    u16 base = ((distancia & 1023) >> 3) + col;
+    while (n--)
+    {
+        VDP_clearTileMapRect(BG_A, base & 127, fila, 1, 1);
+        base++;
+    }
+}
+
+static void spawnObstaculos(void)
+{
+    while (sigObst < NUM_OBST_3 && (s16)obstaculos3[sigObst][0] <= distancia + SPAWN_ADELANTE)
+    {
+        u8 i, tipo;
+        Enemigo* e = NULL;
+
+        for (i = 0; i < MAX_ENEMIGOS; i++)
+            if (!enemigos[i].vivo) { e = &enemigos[i]; break; }
+        if (!e) return;
+
+        tipo = obstaculos3[sigObst][2];
+        e->spr = SPR_addSprite(defsEnemigo[tipo], 0, 0,
+                               TILE_ATTR(tipo >= TIPO_SOMBRA ? PAL3 : PAL2, 0, FALSE, FALSE));
+        if (e->spr)
+        {
+            SPR_setVisibility(e->spr, HIDDEN);
+            e->tipo = tipo;
+            e->x = obstaculos3[sigObst][0];
+            e->base = carrilY[obstaculos3[sigObst][1]];
+            e->y = e->base - alturaEnemigo[tipo];
+            e->dir = -1;
+            e->vivo = 1;
+            e->frame = 0;
+            e->tick = 0;
+            e->aux = sigObst & 15;
+        }
+        sigObst++;
+    }
+}
+
+static void moverEnemigos3(void)
+{
+    u8 i;
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        if (!e->vivo) continue;
+
+        e->x -= velCarretera[e->tipo];
+
+        if (e->tipo == TIPO_SOMBRA)
+        {
+            /* la sombra persigue lentamente el carril del taxi (solo antes de pasarlo) */
+            if ((frame % 6) == 0 && e->x > distancia + taxiX + 20)
+            {
+                if (taxiBase > e->base + 2) e->base++;
+                else if (taxiBase < e->base - 2) e->base--;
+            }
+        }
+        else if (e->tipo == TIPO_INSECTO)
+        {
+            /* el insecto zigzaguea cruzando la calle */
+            s16 fase = (frame + e->aux * 9) % 128;
+            s16 tri = (fase < 64) ? fase : 128 - fase;
+            e->base = 194 + ((tri - 32) * 22) / 32;
+        }
+        if (e->base < CARRIL_MIN) e->base = CARRIL_MIN;
+        if (e->base > CARRIL_MAX) e->base = CARRIL_MAX;
+        e->y = e->base - alturaEnemigo[e->tipo];
+
+        if (e->x - distancia < -48)
+        {
+            SPR_releaseSprite(e->spr);
+            e->spr = NULL;
+            e->vivo = 0;
+        }
+    }
+}
+
+static bool tocaTaxi(void)
+{
+    u8 i;
+    s16 tx = distancia + taxiX;
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        s16 d;
+        if (!e->vivo) continue;
+        if (e->x + 4 < tx + 66 && e->x + anchoEnemigo[e->tipo] - 4 > tx + 6)
+        {
+            d = taxiBase - e->base;
+            if (d < 0) d = -d;
+            if (d < BANDA_COLISION) return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void dibujarEnemigos3(void)
+{
+    u8 i;
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        s16 sx;
+        u8 duracion;
+        if (!e->vivo || !e->spr) continue;
+
+        e->tick++;
+        duracion = (e->tipo == 2 && e->frame == 0) ? 60 : velFrameEnemigo[e->tipo];
+        if (e->tick >= duracion)
+        {
+            e->tick = 0;
+            e->frame++;
+            if (e->frame >= framesEnemigo[e->tipo]) e->frame = 0;
+            SPR_setAnimAndFrame(e->spr, 0, e->frame);
+        }
+
+        sx = e->x - distancia;
+        if (sx > -(s16)anchoEnemigo[e->tipo] && sx < PANTALLA_W)
+        {
+            SPR_setVisibility(e->spr, VISIBLE);
+            SPR_setPosition(e->spr, sx, e->y);
+            SPR_setDepth(e->spr, -e->base);
+        }
+        else
+            SPR_setVisibility(e->spr, HIDDEN);
+    }
+}
+
+static void dibujarTaxi(void)
+{
+    SPR_setPosition(jugador, taxiX, taxiBase - TAXI_ALTO + ((frame >> 3) & 1));
+    SPR_setDepth(jugador, -taxiBase);
+    if (invul > 0 && ((frame >> 2) & 1))
+        SPR_setVisibility(jugador, HIDDEN);
+    else
+        SPR_setVisibility(jugador, VISIBLE);
+}
+
+static void actualizarCarretera(void)
+{
+    VDP_setHorizontalScroll(BG_A, -(distancia & 1023));
+    VDP_setHorizontalScroll(BG_B, -((distancia >> 1) & 1023));
+    dibujarTaxi();
+    dibujarEnemigos3();
+}
+
+static void reaparecer3(void)
+{
+    resetEnemigos();    /* en el nivel 3 solo libera los sprites */
+    {
+        u8 i;
+        for (i = 0; i < MAX_ENEMIGOS; i++)
+            if (enemigos[i].spr) { SPR_releaseSprite(enemigos[i].spr); enemigos[i].spr = NULL; }
+    }
+    distancia = distControl;
+    velTaxi = VEL_TAXI_NORMAL;
+    taxiX = 60;
+    taxiBase = carrilY[1];
+    invul = INVUL_FRAMES;
+    if (metaDibujada) borrarMeta();
+
+    sigObst = 0;
+    while (sigObst < NUM_OBST_3 && (s16)obstaculos3[sigObst][0] <= distancia + 120) sigObst++;
+    spawnObstaculos();
+    actualizarCarretera();
+}
+
+static void prepararCarretera(void)
+{
+    distControl = 0;
+    metaDibujada = 0;
+    VDP_clearPlane(BG_A, TRUE);
+    dibujarEscenario();
+    tiempo = TIEMPO_INICIAL;
+    contTiempo = 0;
+    reaparecer3();      /* distancia = 0, taxi al centro, primeros enemigos */
+    invul = 0;
+    hudCrear();
+    limpiarPedidos();
+}
+
+static void juegoCarretera(void)
+{
+    u16 botones = joyEstado;
+    s16 objX;
+
+    /* velocidad: DERECHA = turbo, IZQUIERDA = freno */
+    if (botones & BUTTON_RIGHT)     velTaxi = VEL_TAXI_TURBO;
+    else if (botones & BUTTON_LEFT) velTaxi = VEL_TAXI_FRENO;
+    else                            velTaxi = VEL_TAXI_NORMAL;
+
+    /* ARRIBA / ABAJO = cambiar de carril */
+    if (botones & BUTTON_UP)   taxiBase -= 2;
+    if (botones & BUTTON_DOWN) taxiBase += 2;
+    if (taxiBase < CARRIL_MIN) taxiBase = CARRIL_MIN;
+    if (taxiBase > CARRIL_MAX) taxiBase = CARRIL_MAX;
+
+    objX = 24 + velTaxi * 24;
+    if (taxiX < objX) taxiX += 2;
+    else if (taxiX > objX) taxiX -= 2;
+
+    distancia += velTaxi;
+    spawnObstaculos();
+    moverEnemigos3();
+
+    if (invul > 0) invul--;
+    else if (tocaTaxi())
+    {
+        morir();
+        return;
+    }
+
+    contTiempo++;
+    if (contTiempo >= 60)
+    {
+        contTiempo = 0;
+        tiempo--;
+        if (tiempo <= 0)
+        {
+            morir();
+            return;
+        }
+    }
+    if ((frame & 7) == 0) hudActualizar();
+
+    if (distancia >= DIST_CONTROL_1 && distControl < DIST_CONTROL_1) distControl = DIST_CONTROL_1;
+    if (distancia >= DIST_CONTROL_2 && distControl < DIST_CONTROL_2) distControl = DIST_CONTROL_2;
+
+    if (!metaDibujada && distancia + PANTALLA_W + 16 >= DIST_META) dibujarMeta();
+
+    actualizarCarretera();
+
+    if (distancia + taxiX + 40 >= DIST_META)
+    {
+        invul = 0;
+        SPR_setVisibility(jugador, VISIBLE);
+        mostrarFinal();
+        limpiarPedidos();
+        timerTransicion = 180;
+        estado = ESTADO_FIN;
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* CONTROLES                                                          */
 /* ------------------------------------------------------------------ */
 static void leerControles(void)
@@ -854,6 +1285,8 @@ static void entrarMenu(void)
     nivelActual = 1;
 
     PAL_setPalette(PAL0, paletaCiudad, CPU);
+    PAL_setPalette(PAL1, defsPersonaje[0]->palette->data, CPU);   /* el nivel 3 las pisa con las del taxi */
+    PAL_setPalette(PAL3, defsPersonaje[1]->palette->data, CPU);
     PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);   /* enemigos del nivel 1 */
     VDP_loadTileData(tilesCiudad, TILE_BASE, NUM_TILES_CIUDAD, CPU);
 
@@ -942,37 +1375,77 @@ static void pasarSiguienteNivel(void)
     estado = ESTADO_JUEGO;
 }
 
+static void pasarNivel3(void)
+{
+    nivelActual = 3;
+
+    PAL_setPalette(PAL0, paletaCarretera, CPU);
+    PAL_setPalette(PAL1, sprTaxi.palette->data, CPU);
+    PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);   /* enemigos del nivel 1 */
+    PAL_setPalette(PAL3, sprSombra.palette->data, CPU);    /* enemigos del nivel 2 */
+    VDP_loadTileData(tilesCarretera, TILE_BASE, NUM_TILES_CARRETERA, CPU);
+
+    if (jugador)
+    {
+        SPR_releaseSprite(jugador);
+        jugador = NULL;
+    }
+    jugador = SPR_addSprite(&sprTaxi, 60, 150, TILE_ATTR(PAL1, 0, FALSE, FALSE));
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    prepararCarretera();
+
+    MUSICA_STOP();
+    MUSICA_PLAY(MUSICA_NIVEL3);
+
+    estado = ESTADO_JUEGO;
+}
+
 static void mostrarPausa(void)
 {
-    u16 posX = (camx / 8) + 17;
-    VDP_drawText("PAUSE", posX, 12);
+    if (nivelActual == 3)
+    {
+        textoRuta("PAUSE", 17, 9);
+    }
+    else
+    {
+        u16 posX = (camx / 8) + 17;
+        VDP_drawText("PAUSE", posX, 12);
+    }
     MUSICA_PAUSE();
 }
 
 static void borrarPausa(void)
 {
-    u16 posX = (camx / 8) + 17;
-    VDP_clearTileMapRect(BG_A, posX, 12, 5, 1);
+    if (nivelActual == 3)
+    {
+        borrarTextoRuta(5, 17, 9);
+    }
+    else
+    {
+        u16 posX = (camx / 8) + 17;
+        VDP_clearTileMapRect(BG_A, posX, 12, 5, 1);
+    }
     MUSICA_RESUME();
 }
 
 static void mostrarFinal(void)
 {
-    char bufVidas[16];
-    char bufMonedas[16];
+    char buf[20];
 
     hudOcultar();
+    ocultarEnemigos();
 
-    VDP_drawText("CONGRATULATIONS!", COL_PANT_MAX + 12, 8);
+    textoRuta("CONGRATULATIONS!", 12, 7);
 
-    strcpy(bufVidas, "LIVES LEFT: ");
-    intToStr(vidas, bufVidas + strlen(bufVidas), 1);
-    VDP_drawText(bufVidas, COL_PANT_MAX + 13, 11);
+    strcpy(buf, "LIVES LEFT: ");
+    intToStr(vidas, buf + strlen(buf), 1);
+    textoRuta(buf, 13, 9);
 
-    strcpy(bufMonedas, "COINS: ");
-    intToStr(monedas, bufMonedas + strlen(bufMonedas), 2);
-    strcat(bufMonedas, "/20");
-    VDP_drawText(bufMonedas, COL_PANT_MAX + 13, 13);
+    strcpy(buf, "TIME LEFT: ");
+    intToStr(tiempo, buf + strlen(buf), 3);
+    textoRuta(buf, 13, 10);
 }
 
 static void mostrarCreditos(void)
@@ -1117,6 +1590,12 @@ int main(bool hard)
                     break;
                 }
 
+                if (nivelActual == 3)
+                {
+                    juegoCarretera();
+                    break;
+                }
+
                 leerControles();
                 moverX();
                 moverY();
@@ -1148,16 +1627,9 @@ int main(bool hard)
                 {
                     vx = 0;
                     if (nivelActual == 1)
-                    {
                         pasarSiguienteNivel();
-                    }
                     else
-                    {
-                        mostrarFinal();
-                        limpiarPedidos();
-                        timerTransicion = 180;
-                        estado = ESTADO_FIN;
-                    }
+                        pasarNivel3();
                 }
                 actualizarSprite();
                 break;
@@ -1172,10 +1644,18 @@ int main(bool hard)
                 break;
 
             case ESTADO_FIN:
-                vx = 0;
-                moverX();
-                moverY();
-                actualizarSprite();
+                if (nivelActual == 3)
+                {
+                    if (taxiX < PANTALLA_W + 8) taxiX += 3;   /* el taxi se va de pantalla */
+                    dibujarTaxi();
+                }
+                else
+                {
+                    vx = 0;
+                    moverX();
+                    moverY();
+                    actualizarSprite();
+                }
 
                 if (timerTransicion > 0)
                 {
