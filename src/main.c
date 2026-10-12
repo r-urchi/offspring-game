@@ -82,6 +82,8 @@
 #define ESTADO_GAMEOVER 4
 #define ESTADO_PAUSA    5
 #define ESTADO_CREDITOS 6
+#define ESTADO_INTRO    7   /* pantalla "WORLD 1-n + vidas" al empezar cada nivel */
+#define ESTADO_RESUMEN  8   /* pantalla de monedas al terminar un nivel */
 
 #define TIT_X 10
 #define TIT_Y 5
@@ -103,13 +105,18 @@ static const SpriteDefinition* const defsEnemigo[6] =
     &sprEnemigo, &sprPinchos, &sprCaja, &sprSombra, &sprCiempies, &sprInsecto
 };
 
-static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 32, 24 };
-static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 16, 24 };
+static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 64, 40 };
+static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 24, 32 };
 static const u8 framesEnemigo[6]   = {  2,  4,  4,  4,  4,  4 };
-static const u8 velFrameEnemigo[6] = { 10,  6, 14, 10,  8,  8 };
+static const u8 velFrameEnemigo[6] = { 10,  6, 14, 10,  8,  4 };   /* el insecto bate las alas rapido */
 static const u8 pisableEnemigo[6]  = {  1,  0,  0,  1,  1,  0 }; /* 1 = muere al saltarle encima */
 static const u8 movEnemigo[6]      = {  1,  2,  0,  1,  1,  2 }; /* 0 = quieto, n = se mueve cada n frames */
 static const u8 flipEnemigo[6]     = {  1,  0,  0,  1,  1,  1 }; /* 1 = se da vuelta segun su direccion */
+static const u8 volarEnemigo[6]    = {  0,  0,  0,  0,  0,  1 }; /* 1 = vuela (nivel 2): va y viene en el aire, sin tocar el suelo */
+
+#define ALTURA_VUELO  40    /* px que flota por encima del suelo (sin contar la onda) */
+#define RADIO_VUELO   40    /* cuanto se aleja hacia cada lado de su punto de origen */
+static const s8 ondaVuelo[32] = { 0, 2, 3, 4, 6, 7, 7, 8, 8, 8, 7, 7, 6, 4, 3, 2, 0, -2, -3, -4, -6, -7, -7, -8, -8, -8, -7, -7, -6, -4, -3, -2 };
 
 /* Animaciones del jugador */
 #define ANIM_QUIETO 0
@@ -234,8 +241,9 @@ typedef struct
     u8 vivo;
     u8 frame;
     u8 tick;
-    s16 base;   /* nivel 3: y de los pies (profundidad en la calle) */
-    u8 aux;     /* nivel 3: fase para el movimiento */
+    s16 base;   /* nivel 3: y de los pies (profundidad en la calle); nivel 2: altura de vuelo */
+    u8 aux;     /* fase para el movimiento (nivel 3 y vuelo del nivel 2) */
+    s16 x0;     /* nivel 2: punto de origen del patrullaje en vuelo */
     Sprite* spr;
 } Enemigo;
 
@@ -278,9 +286,7 @@ static s16 distControl = 0;
 
 static void hudActualizar(void);
 static void hudCrear(void);
-static void hudOcultar(void);
 static void resetEnemigos(void);
-static void ocultarEnemigos(void);
 static void morir(void);
 static void reaparecer3(void);
 static void prepararCarretera(void);
@@ -313,116 +319,6 @@ static void limpiarPedidos(void)
     startPedido = 0;
     izqPedido = 0;
     derPedido = 0;
-}
-
-/* ------------------------------------------------------------------ */
-/* HUD (Declarado antes de ser usado)                                 */
-/* ------------------------------------------------------------------ */
-static void hudOcultar(void)
-{
-    VDP_setWindowVPos(FALSE, 0);
-}
-
-/* ------------------------------------------------------------------ */
-/* ENEMIGOS (Declarado antes de ser usado)                            */
-/* ------------------------------------------------------------------ */
-static void ocultarEnemigos(void)
-{
-    u8 i;
-    for (i = 0; i < MAX_ENEMIGOS; i++)
-        if (enemigos[i].spr) SPR_setVisibility(enemigos[i].spr, HIDDEN);
-}
-
-/* ------------------------------------------------------------------ */
-/* MENSAJE INICIO DE NIVEL                                            */
-/* ------------------------------------------------------------------ */
-static void mostrarInicioNivel(void)
-{
-    char buf[16];
-    u16 t = 120; /* ~2 segundos */
-
-    VDP_clearPlane(BG_A, TRUE);
-    VDP_clearPlane(BG_B, TRUE);
-    if (jugador) SPR_setVisibility(jugador, HIDDEN);
-    ocultarEnemigos();
-    hudOcultar();
-
-    VDP_setHorizontalScroll(BG_A, 0);
-    VDP_setHorizontalScroll(BG_B, 0);
-
-    strcpy(buf, "LEVEL ");
-    intToStr(nivelActual, buf + strlen(buf), 1);
-    VDP_drawText(buf, 16, 11);
-    VDP_drawText("nombre nivel", 14, 13);
-
-    limpiarPedidos();
-
-    while (t > 0)
-    {
-        if (startPedido || saltoPedido) break;
-        SPR_update();
-        SYS_doVBlankProcess();
-        t--;
-    }
-    limpiarPedidos();
-
-    VDP_clearPlane(BG_A, TRUE);
-    VDP_clearPlane(BG_B, TRUE);
-}
-
-/* ------------------------------------------------------------------ */
-/* RESUMEN DE NIVEL (NIVELES 1 Y 2)                                   */
-/* ------------------------------------------------------------------ */
-static void mostrarResumenNivel(void)
-{
-    char buf[32];
-    u8 maxMonedasNivel = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
-    bool todasConsucutivas = (monedas == maxMonedasNivel);
-    u16 t = 240; /* ~4 segundos maximo o hasta presionar boton */
-
-    hudOcultar();
-    ocultarEnemigos();
-    if (jugador) SPR_setVisibility(jugador, HIDDEN);
-
-    VDP_setHorizontalScroll(BG_A, 0);
-    VDP_setHorizontalScroll(BG_B, 0);
-
-    VDP_clearPlane(BG_A, TRUE);
-    VDP_clearPlane(BG_B, TRUE);
-
-    VDP_drawText("LEVEL COMPLETED!", 12, 6);
-
-    strcpy(buf, "COINS: ");
-    intToStr(monedas, buf + strlen(buf), 2);
-    strcat(buf, "/");
-    intToStr(maxMonedasNivel, buf + strlen(buf), 2);
-    VDP_drawText(buf, 12, 10);
-
-    if (todasConsucutivas)
-    {
-        if (vidas < MAX_VIDAS) vidas++;
-        VDP_drawText("ALL COINS! +1 EXTRA LIFE!", 7, 12);
-    }
-
-    strcpy(buf, "LIVES: ");
-    intToStr(vidas, buf + strlen(buf), 1);
-    VDP_drawText(buf, 12, 14);
-
-    VDP_drawText("PRESS START", 14, 18);
-
-    limpiarPedidos();
-
-    while (t > 0)
-    {
-        if (startPedido || saltoPedido) break;
-        SPR_update();
-        SYS_doVBlankProcess();
-        t--;
-    }
-    limpiarPedidos();
-
-    VDP_clearPlane(BG_A, TRUE);
-    VDP_clearPlane(BG_B, TRUE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -795,6 +691,11 @@ static void hudCrear(void)
     hudActualizar();
 }
 
+static void hudOcultar(void)
+{
+    VDP_setWindowVPos(FALSE, 0);
+}
+
 /* ------------------------------------------------------------------ */
 /* MONEDAS                                                            */
 /* ------------------------------------------------------------------ */
@@ -843,6 +744,14 @@ static void recogerMonedas(void)
 /* ------------------------------------------------------------------ */
 /* ENEMIGOS                                                           */
 /* ------------------------------------------------------------------ */
+/* Ciempies e insecto comparten una paleta propia (verde/naranja; los dos PNG llevan la misma).
+   En el nivel 2 usan la linea de paleta que no ocupa el personaje elegido: Dexter usa PAL1,
+   Noodles usa PAL3. */
+static u16 paletaBichos(void)
+{
+    return (seleccion == 0) ? PAL3 : PAL1;
+}
+
 static void resetEnemigos(void)
 {
     u8 i;
@@ -872,14 +781,29 @@ static void resetEnemigos(void)
         enemigos[i].tipo = tipo;
         enemigos[i].x = col * 8;
         enemigos[i].y = fil * 8 - alturaEnemigo[tipo];
+        enemigos[i].x0 = enemigos[i].x;
+        enemigos[i].aux = i * 7;
+        if (volarEnemigo[tipo])
+        {
+            enemigos[i].y -= ALTURA_VUELO;
+            enemigos[i].base = enemigos[i].y;   /* altura central del vuelo */
+        }
         enemigos[i].dir = -1;
         enemigos[i].vivo = 1;
         enemigos[i].frame = 0;
         enemigos[i].tick = 0;
 
-        enemigos[i].spr = SPR_addSprite(defsEnemigo[tipo], 0, 0, TILE_ATTR(PAL2, 0, FALSE, FALSE));
+        enemigos[i].spr = SPR_addSprite(defsEnemigo[tipo], 0, 0,
+                                        TILE_ATTR((tipo == TIPO_CIEMPIES || tipo == TIPO_INSECTO) ? paletaBichos() : PAL2, 0, FALSE, FALSE));
         SPR_setVisibility(enemigos[i].spr, HIDDEN);
     }
+}
+
+static void ocultarEnemigos(void)
+{
+    u8 i;
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+        if (enemigos[i].spr) SPR_setVisibility(enemigos[i].spr, HIDDEN);
 }
 
 static void moverEnemigos(void)
@@ -891,7 +815,27 @@ static void moverEnemigos(void)
     {
         Enemigo* e = &enemigos[i];
         s16 nx, frente, alto, ancho;
-        if (!e->vivo || movEnemigo[e->tipo] == 0) continue;
+        if (!e->vivo) continue;
+
+        if (volarEnemigo[e->tipo])
+        {
+            /* vuelo: patrulla en horizontal alrededor de su origen y sube y baja en onda */
+            if ((frame & 1) == 0)
+            {
+                nx = e->x + e->dir;
+                frente = (e->dir > 0) ? nx + anchoEnemigo[e->tipo] - 1 : nx;
+                if (nx < e->x0 - RADIO_VUELO || nx > e->x0 + RADIO_VUELO ||
+                    solido(frente, e->y + alturaEnemigo[e->tipo] / 2))
+                    e->dir = -e->dir;
+                else
+                    e->x = nx;
+            }
+            e->aux++;
+            e->y = e->base + ondaVuelo[(e->aux >> 1) & 31];
+            continue;
+        }
+
+        if (movEnemigo[e->tipo] == 0) continue;
         if (movEnemigo[e->tipo] == 2 && (frame & 1)) continue;
 
         ancho = anchoEnemigo[e->tipo];
@@ -921,9 +865,6 @@ static void gameOver(void)
     VDP_setHorizontalScroll(BG_B, 0);
     if (jugador) SPR_setVisibility(jugador, HIDDEN);
     ocultarEnemigos();
-
-    VDP_clearPlane(BG_A, TRUE);
-    VDP_clearPlane(BG_B, TRUE);
 
     for (y = 0; y < GAMEOVER_ALTO_T; y++)
         for (x = 0; x < GAMEOVER_ANCHO_T; x++)
@@ -956,39 +897,34 @@ static void morir(void)
     hudActualizar();
 }
 
-static void nuevaPartida(void)
+static void iniciarIntro(u8 n);   /* definida mas abajo */
+
+/* Arranque real del nivel 1 (se llama al terminar la pantalla de intro) */
+static void arrancarNivel1(void)
 {
-    vidas = MAX_VIDAS;
     puntoControlX = 16;
     tiempo = TIEMPO_INICIAL;
     contTiempo = 0;
     animActual = 255;
-
-    mostrarInicioNivel();
-
     if (jugador) SPR_setVisibility(jugador, VISIBLE);
-    if (nivelActual == 3)
-    {
-        prepararCarretera();
-    }
-    else
-    {
-        reaparecer();
-        resetEnemigos();
-        reiniciarMonedas();
-        dibujarEscenario();
-        hudCrear();
-        limpiarPedidos();
-    }
+    crearNivel();
+    reaparecer();
+    resetEnemigos();
+    dibujarEscenario();
+    reiniciarMonedas();   /* despues de dibujarEscenario, con los planos recien limpiados */
+    hudCrear();
+    limpiarPedidos();
     estado = ESTADO_JUEGO;
 
     MUSICA_STOP();
-    if (nivelActual == 1)
-        MUSICA_PLAY(musicaNivel1);
-    else if (nivelActual == 2)
-        MUSICA_PLAY(musicaNivel2);
-    else
-        MUSICA_PLAY(MUSICA_NIVEL3);
+    MUSICA_PLAY(musicaNivel1);
+}
+
+/* Partida nueva (desde el menu) o reintento tras game over: vidas completas + intro */
+static void nuevaPartida(void)
+{
+    vidas = MAX_VIDAS;
+    iniciarIntro(nivelActual);
 }
 
 static void chocarEnemigos(void)
@@ -1104,6 +1040,8 @@ static void spawnObstaculos(void)
         if (!e) return;
 
         tipo = obstaculos3[sigObst][2];
+        if (tipo == TIPO_CIEMPIES || tipo == TIPO_INSECTO)
+            tipo = TIPO_SOMBRA;   /* en el nivel 3 no queda paleta libre para los bichos */
         e->spr = SPR_addSprite(defsEnemigo[tipo], 0, 0,
                                TILE_ATTR(tipo >= TIPO_SOMBRA ? PAL3 : PAL2, 0, FALSE, FALSE));
         if (e->spr)
@@ -1456,18 +1394,15 @@ static void iniciarJuego(void)
 
 static void pasarSiguienteNivel(void)
 {
-    mostrarResumenNivel();
-
     nivelActual = 2;
     puntoControlX = 16;
     tiempo = TIEMPO_INICIAL;
     contTiempo = 0;
 
     PAL_setPalette(PAL0, paletaSuburbio, CPU);
-    PAL_setPalette(PAL2, sprSombra.palette->data, CPU);    /* enemigos del nivel 2 (los 3 comparten paleta) */
+    PAL_setPalette(PAL2, sprSombra.palette->data, CPU);    /* sombra del nivel 2 */
+    PAL_setPalette(paletaBichos(), sprCiempies.palette->data, CPU);   /* ciempies e insecto (misma paleta) */
     VDP_loadTileData(tilesSuburbio, TILE_BASE, NUM_TILES_SUBURBIO, CPU);
-
-    mostrarInicioNivel();
 
     crearNivel();
     reaparecer();
@@ -1477,7 +1412,6 @@ static void pasarSiguienteNivel(void)
     VDP_clearPlane(BG_B, TRUE);
     dibujarEscenario();
     reiniciarMonedas();   /* tiene que ir despues de limpiar BG_A, si no las monedas se borran */
-    if (jugador) SPR_setVisibility(jugador, VISIBLE);
     hudCrear();
 
     MUSICA_STOP();
@@ -1488,8 +1422,6 @@ static void pasarSiguienteNivel(void)
 
 static void pasarNivel3(void)
 {
-    mostrarResumenNivel();
-
     nivelActual = 3;
 
     PAL_setPalette(PAL0, paletaCarretera, CPU);
@@ -1504,8 +1436,6 @@ static void pasarNivel3(void)
         jugador = NULL;
     }
     jugador = SPR_addSprite(&sprTaxi, 60, 150, TILE_ATTR(PAL1, 0, FALSE, FALSE));
-
-    mostrarInicioNivel();
 
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
@@ -1591,6 +1521,124 @@ static void mostrarCreditos(void)
     limpiarPedidos();
     timerTransicion = 300;
     estado = ESTADO_CREDITOS;
+}
+
+/* ------------------------------------------------------------------ */
+/* PANTALLAS DE INTRO Y RESUMEN DE NIVEL                              */
+/* ------------------------------------------------------------------ */
+#define INTRO_FRAMES    150
+#define RESUMEN_FRAMES  240
+#define MAX_VIDAS_TOPE  9      /* el HUD muestra las vidas con 1 digito */
+
+static const char* const nombresNivel[3] = { "THE CITY", "THE SUBURBS", "THE HIGHWAY" };
+
+static u8  nivelIntro = 1;
+static u16 timerPantalla = 0;
+
+static void textoCentrado(const char* txt, u16 fila)
+{
+    VDP_drawText(txt, (40 - (u16)strlen(txt)) / 2, fila);
+}
+
+/* deja la pantalla en negro y sin HUD, sprites ni musica */
+static void pantallaNegra(void)
+{
+    hudOcultar();
+    ocultarEnemigos();
+    if (jugador) SPR_setVisibility(jugador, HIDDEN);
+    MUSICA_STOP();
+    limpiarPedidos();
+
+    camx = 0;
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    PAL_setColor(16, 0x000);        /* color 0 de PAL1 (transparente en sprites) => fondo negro */
+    VDP_setBackgroundColor(16);
+}
+
+static void dibujarLineaVidas(u16 fila)
+{
+    char buf[16];
+    strcpy(buf, "LIVES x ");
+    intToStr(vidas, buf + strlen(buf), 1);
+    textoCentrado(buf, fila);
+}
+
+static void iniciarIntro(u8 n)
+{
+    char buf[16];
+
+    nivelIntro = n;
+    pantallaNegra();
+
+    strcpy(buf, "WORLD 1-");
+    intToStr(n, buf + strlen(buf), 1);
+    textoCentrado(buf, 10);
+    textoCentrado(nombresNivel[n - 1], 12);
+    dibujarLineaVidas(16);
+
+    timerPantalla = INTRO_FRAMES;
+    estado = ESTADO_INTRO;
+}
+
+/* termina la intro y arranca el nivel de verdad */
+static void comenzarNivel(u8 n)
+{
+    VDP_setBackgroundColor(4);
+    limpiarPedidos();
+
+    if (n == 1)
+    {
+        arrancarNivel1();
+    }
+    else if (n == 2)
+    {
+        if (jugador) SPR_setVisibility(jugador, VISIBLE);
+        pasarSiguienteNivel();
+    }
+    else
+    {
+        pasarNivel3();
+    }
+}
+
+/* al llegar a la meta de los niveles 1 y 2: monedas juntadas (y vida extra si estan todas) */
+static void mostrarResumen(void)
+{
+    char buf[24];
+    u8 total = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
+
+    pantallaNegra();
+
+    strcpy(buf, "WORLD 1-");
+    intToStr(nivelActual, buf + strlen(buf), 1);
+    strcat(buf, " CLEAR!");
+    textoCentrado(buf, 8);
+
+    strcpy(buf, "COINS: ");
+    intToStr(monedas, buf + strlen(buf), 1);
+    strcat(buf, "/");
+    intToStr(total, buf + strlen(buf), 1);
+    textoCentrado(buf, 12);
+
+    timerPantalla = RESUMEN_FRAMES;
+    estado = ESTADO_RESUMEN;
+}
+
+/* un segundo despues: bonus (si corresponde) y vidas */
+static void revelarBonusResumen(void)
+{
+    u8 total = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
+
+    if (monedas >= total)
+    {
+        textoCentrado("ALL COINS!  +1 LIFE", 14);
+        if (vidas < MAX_VIDAS_TOPE) vidas++;
+    }
+    dibujarLineaVidas(17);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1741,12 +1789,24 @@ int main(bool hard)
                 if (plx > (COL_META - 1) * 8)
                 {
                     vx = 0;
-                    if (nivelActual == 1)
-                        pasarSiguienteNivel();
-                    else
-                        pasarNivel3();
+                    mostrarResumen();
+                    break;
                 }
                 actualizarSprite();
+                break;
+
+            case ESTADO_INTRO:
+                if (timerPantalla > 0) timerPantalla--;
+                if (timerPantalla == 0 || (startPedido && timerPantalla < INTRO_FRAMES - 20))
+                    comenzarNivel(nivelIntro);
+                break;
+
+            case ESTADO_RESUMEN:
+                if (timerPantalla > 0) timerPantalla--;
+                if (timerPantalla == RESUMEN_FRAMES - 60)
+                    revelarBonusResumen();
+                if (timerPantalla == 0 || (startPedido && timerPantalla < RESUMEN_FRAMES - 90))
+                    iniciarIntro(nivelActual + 1);
                 break;
 
             case ESTADO_PAUSA:
