@@ -3,6 +3,7 @@
 #include "ciudad.h"     /* tiles, paleta, fondo, titulo y game over (generado) */
 #include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
 #include "carretera.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
+#include "sega_logo.h"   /* logo SEGA indexado para la pantalla de inicio */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
@@ -14,12 +15,13 @@
 #define NOMBRE_2 "NOODLES"
 
 /* ---------- Tamano del nivel (en tiles de 8x8) ---------- */
-#define ANCHO_T     128             /* 128 tiles = 1024 px */
+#define ANCHO_T     128             /* ancho del PLANO de la Genesis: 128 tiles = 1024 px (el maximo) */
+#define NIVEL_COLS  188             /* niveles 1 y 2: 188 columnas = 1504 px; como el plano mide 128, se va redibujando por columnas */
 #define ALTO_T      28              /* 28 tiles = 224 px */
-#define NIVEL_PX    (ANCHO_T * 8)
+#define NIVEL_PX    (NIVEL_COLS * 8)
 #define PANTALLA_W  320
 #define PANTALLA_H  224
-#define COL_PANT_MAX ((NIVEL_PX - PANTALLA_W) / 8)
+#define COL_PANT_MAX (((ANCHO_T * 8) - PANTALLA_W) / 8)   /* se usa para limpiar texto en el plano */
 
 /* ---------- Hitbox del jugador ---------- */
 #define HB_ANCHO    16
@@ -37,6 +39,7 @@
 
 #define BOTON_SALTO (BUTTON_A | BUTTON_B | BUTTON_C)
 #define TIEMPO_INICIAL 100
+#define TIEMPO_NIVEL12 100
 #define MAX_VIDAS   5
 
 /* ---------- Nivel 3: carretera (taxi) ---------- */
@@ -84,6 +87,7 @@
 #define ESTADO_CREDITOS 6
 #define ESTADO_INTRO    7   /* pantalla "WORLD 1-n + vidas" al empezar cada nivel */
 #define ESTADO_RESUMEN  8   /* pantalla de monedas al terminar un nivel */
+#define ESTADO_OPCIONES 9   /* menu de opciones (dificultad), se entra desde el titulo */
 
 #define TIT_X 10
 #define TIT_Y 5
@@ -105,8 +109,8 @@ static const SpriteDefinition* const defsEnemigo[6] =
     &sprEnemigo, &sprPinchos, &sprCaja, &sprSombra, &sprCiempies, &sprInsecto
 };
 
-static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 64, 40 };
-static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 24, 32 };
+static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 64, 32 };
+static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 24, 24 };
 static const u8 framesEnemigo[6]   = {  2,  4,  4,  4,  4,  4 };
 static const u8 velFrameEnemigo[6] = { 10,  6, 14, 10,  8,  4 };   /* el insecto bate las alas rapido */
 static const u8 pisableEnemigo[6]  = {  1,  0,  0,  1,  1,  0 }; /* 1 = muere al saltarle encima */
@@ -130,91 +134,114 @@ static const u8 velAnim[4]       = { 12, 6, 1, 1 };
 /* DISEÑO DE NIVELES INDEPENDIENTES Y ESPACIADOS                      */
 /* ================================================================== */
 
-/* --- NIVEL 1: CIUDAD --- */
-#define NUM_TRAMOS_1 10
-static const u8 tramos1[NUM_TRAMOS_1][2] =
+/* --- NIVEL 1: CIUDAD (188 columnas) ---
+   tramos: { ultima columna del tramo, fila del suelo (0 = hueco) }
+   plataformas: { columna, fila, largo }   monedas: { columna, fila }
+   enemigos: { columna, fila, tipo, dificultad minima }  (0 = siempre, 1 = normal y dificil, 2 = solo dificil) */
+#define NUM_TRAMOS_1 11
+static const u16 tramos1[NUM_TRAMOS_1][2] =
 {
-    { 30, 25 }, { 34, 0 }, { 60, 25 }, { 64, 0 }, { 88, 25 },
-    { 92, 0 }, { 110, 25 }, { 114, 0 }, { 127, 23 }
+    { 34, 25 }, { 38, 0 }, { 76, 25 }, { 80, 0 }, { 100, 25 },
+    { 104, 0 }, { 139, 25 }, { 143, 0 }, { 167, 25 }, { 171, 0 },
+    { 187, 23 }
 };
 
-#define NUM_PLAT_1 7
-static const u8 plataformas1[NUM_PLAT_1][3] =
+#define NUM_PLAT_1 5
+static const u16 plataformas1[NUM_PLAT_1][3] =
 {
-    { 12, 21, 4 }, { 31, 20, 4 }, { 45, 18, 5 }, { 61, 20, 4 },
-    { 76, 19, 5 }, { 90, 20, 4 }, { 111, 19, 5 }
+    { 35, 19, 4 }, { 77, 19, 4 }, { 101, 19, 5 }, { 140, 19, 5 },
+    { 168, 19, 4 }
 };
 
-#define NUM_DECORACIONES_1 8
-static const u8 decoraciones1[NUM_DECORACIONES_1][2] =
+#define NUM_DECORACIONES_1 13
+/* columna, tipo: 0 = fuego (2 tiles), 1 = escombros (2 tiles), 2 = llama, 3 = barril, 4 = farol */
+static const u16 decoraciones1[NUM_DECORACIONES_1][2] =
 {
-    { 8, 0 }, { 20, 1 }, { 38, 2 }, { 52, 3 }, { 70, 4 }, { 82, 0 }, { 98, 1 }, { 120, 2 }
+    { 5, 4 }, { 15, 1 }, { 40, 0 }, { 50, 4 }, { 65, 1 }, { 82, 0 }, { 98, 4 }, { 112, 2 },
+    { 127, 1 }, { 136, 1 }, { 145, 3 }, { 154, 0 }, { 173, 0 }
 };
 
-#define NUM_MONEDAS_1 20
-static const u8 monedasPos1[NUM_MONEDAS_1][2] =
+#define NUM_MONEDAS_1 22
+static const u16 monedasPos1[NUM_MONEDAS_1][2] =
 {
-    { 13, 19 }, { 14, 19 }, { 22, 23 }, { 23, 23 }, { 32, 18 }, { 33, 18 },
-    { 46, 16 }, { 47, 16 }, { 55, 23 }, { 56, 23 }, { 62, 18 }, { 63, 18 },
-    { 77, 17 }, { 78, 17 }, { 84, 23 }, { 85, 23 }, { 91, 18 }, { 92, 18 },
-    { 112, 17 }, { 113, 17 }
+    { 18, 23 }, { 19, 23 }, { 24, 23 }, { 25, 23 }, { 30, 23 }, { 31, 23 },
+    { 36, 17 }, { 37, 17 }, { 61, 23 }, { 62, 23 }, { 78, 17 }, { 79, 17 },
+    { 102, 17 }, { 103, 17 }, { 124, 23 }, { 125, 23 }, { 141, 17 }, { 142, 17 },
+    { 169, 17 }, { 170, 17 }, { 177, 21 }, { 178, 21 }
 };
 
-#define NUM_ENEMIGOS_1 6
-static const u8 enemigosInicio1[NUM_ENEMIGOS_1][3] =
+#define NUM_ENEMIGOS_1 11
+static const u16 enemigosInicio1[NUM_ENEMIGOS_1][4] =
 {
-    { 18, 25, 0 }, { 40, 25, 1 }, { 54, 25, 0 }, { 72, 25, 2 }, { 82, 25, 1 }, { 104, 25, 0 }
+    { 43, 25, 1, 0 }, { 52, 25, 1, 1 }, { 72, 25, 0, 2 },
+    { 85, 25, 1, 0 }, { 94, 25, 2, 1 }, { 109, 25, 0, 2 },
+    { 115, 25, 0, 0 }, { 135, 25, 0, 1 }, { 147, 25, 1, 2 },
+    { 154, 25, 1, 0 }, { 161, 25, 1, 1 }
 };
 
-/* --- NIVEL 2: SUBURBIO --- */
-#define NUM_TRAMOS_2 8
-static const u8 tramos2[NUM_TRAMOS_2][2] =
+/* --- NIVEL 2: SUBURBIO (188 columnas) ---
+   tramos: { ultima columna del tramo, fila del suelo (0 = hueco) }
+   plataformas: { columna, fila, largo }   monedas: { columna, fila }
+   enemigos: { columna, fila, tipo, dificultad minima }  (0 = siempre, 1 = normal y dificil, 2 = solo dificil) */
+#define NUM_TRAMOS_2 11
+static const u16 tramos2[NUM_TRAMOS_2][2] =
 {
-    { 40, 25 }, { 44, 0 }, { 75, 25 }, { 79, 0 }, { 102, 25 }, { 106, 0 }, { 127, 23 }
+    { 36, 25 }, { 40, 0 }, { 76, 25 }, { 79, 0 }, { 97, 25 },
+    { 101, 0 }, { 139, 25 }, { 143, 0 }, { 167, 25 }, { 171, 0 },
+    { 187, 23 }
 };
 
-#define NUM_PLAT_2 6
-static const u8 plataformas2[NUM_PLAT_2][3] =
+#define NUM_PLAT_2 5
+static const u16 plataformas2[NUM_PLAT_2][3] =
 {
-    { 18, 19, 5 }, { 41, 20, 4 }, { 58, 18, 5 }, { 76, 20, 4 }, { 92, 18, 5 }, { 103, 19, 5 }
+    { 37, 19, 5 }, { 77, 19, 4 }, { 98, 19, 5 }, { 140, 20, 4 },
+    { 168, 19, 4 }
 };
 
-#define NUM_DECORACIONES_2 16
+#define NUM_DECORACIONES_2 21
 /* columna, tipo: 0 = cerca (2 tiles), 1 = matorral, 2 = farol */
-static const u8 decoraciones2[NUM_DECORACIONES_2][2] =
+static const u16 decoraciones2[NUM_DECORACIONES_2][2] =
 {
-    { 5, 0 }, { 8, 1 }, { 14, 2 }, { 24, 0 }, { 28, 1 }, { 34, 2 }, { 48, 0 }, { 54, 1 },
-    { 62, 2 }, { 66, 0 }, { 84, 1 }, { 90, 0 }, { 98, 2 }, { 109, 1 }, { 111, 0 }, { 121, 2 }
+    { 5, 0 }, { 11, 1 }, { 21, 1 }, { 33, 0 }, { 44, 2 }, { 51, 2 }, { 56, 0 }, { 65, 1 },
+    { 71, 2 }, { 81, 2 }, { 87, 2 }, { 103, 0 }, { 111, 2 }, { 117, 0 }, { 128, 0 }, { 135, 0 },
+    { 145, 2 }, { 154, 2 }, { 162, 0 }, { 173, 2 }, { 178, 2 }
 };
 
-#define NUM_MONEDAS_2 20
-static const u8 monedasPos2[NUM_MONEDAS_2][2] =
+#define NUM_MONEDAS_2 22
+static const u16 monedasPos2[NUM_MONEDAS_2][2] =
 {
-    { 10, 23 }, { 11, 23 }, { 19, 17 }, { 20, 17 }, { 30, 23 }, { 31, 23 },
-    { 42, 18 }, { 43, 18 }, { 50, 23 }, { 51, 23 }, { 59, 16 }, { 60, 16 },
-    { 68, 23 }, { 69, 23 }, { 77, 18 }, { 78, 18 }, { 93, 16 }, { 94, 16 },
-    { 115, 21 }, { 116, 21 }
+    { 18, 23 }, { 19, 23 }, { 24, 23 }, { 25, 23 }, { 30, 23 }, { 31, 23 },
+    { 38, 17 }, { 39, 17 }, { 61, 23 }, { 62, 23 }, { 78, 17 }, { 79, 17 },
+    { 99, 17 }, { 100, 17 }, { 122, 23 }, { 123, 23 }, { 141, 18 }, { 142, 18 },
+    { 169, 17 }, { 170, 17 }, { 177, 21 }, { 178, 21 }
 };
 
-#define NUM_ENEMIGOS_2 6
-static const u8 enemigosInicio2[NUM_ENEMIGOS_2][3] =
+#define NUM_ENEMIGOS_2 10
+static const u16 enemigosInicio2[NUM_ENEMIGOS_2][4] =
 {
-    { 22, 25, TIPO_SOMBRA }, { 36, 25, TIPO_CIEMPIES }, { 52, 25, TIPO_INSECTO },
-    { 70, 25, TIPO_SOMBRA }, { 88, 25, TIPO_CIEMPIES }, { 112, 23, TIPO_INSECTO }
+    { 44, 25, TIPO_SOMBRA, 0 }, { 50, 25, TIPO_INSECTO, 1 }, { 72, 25, TIPO_SOMBRA, 2 },
+    { 84, 25, TIPO_SOMBRA, 0 }, { 93, 25, TIPO_SOMBRA, 1 }, { 107, 25, TIPO_SOMBRA, 2 },
+    { 113, 25, TIPO_SOMBRA, 0 }, { 135, 25, TIPO_SOMBRA, 1 }, { 147, 25, TIPO_SOMBRA, 2 },
+    { 154, 25, TIPO_CIEMPIES, 0 }
 };
 
-#define COL_CONTROL_1 50
-#define COL_CONTROL_2 90
-#define COL_META      124
+#define COL_CONTROL_1 62      /* puntos de control (columnas) */
+#define COL_CONTROL_2 125
+#define COL_META      (NIVEL_COLS - 4)
 
 /* --- NIVEL 3: CARRETERA ---
-   x en px desde el inicio, carril (0 = arriba, 1 = medio, 2 = abajo), tipo de enemigo (0-5).
+   x en px desde el inicio, carril (0 = arriba, 1 = medio, 2 = abajo), tipo de enemigo (0-5) y
+   dificultad minima en la que aparece (0 = siempre, 1 = normal y dificil, 2 = solo dificil).
    Sin enemigos cerca de los puntos de control (2000 y 4000). */
-static const u16 obstaculos3[][3] =
+static const u16 obstaculos3[][4] =
 {
-    {  500, 1, 0 }, {  850, 0, 1 }, { 1200, 2, 2 }, { 1550, 1, 3 }, { 1850, 0, 4 },
-    { 2300, 1, 5 }, { 2650, 2, 0 }, { 3000, 0, 1 }, { 3350, 1, 2 }, { 3700, 2, 4 },
-    { 4300, 1, 3 }, { 4650, 0, 5 }, { 5000, 2, 0 }, { 5350, 1, 1 }, { 5650, 0, 2 }
+    {  500, 1, 0, 0 }, {  675, 2, 0, 2 }, {  850, 0, 1, 1 }, { 1025, 1, 1, 2 },
+    { 1200, 2, 2, 0 }, { 1375, 0, 3, 2 }, { 1550, 1, 3, 1 }, { 1850, 0, 4, 0 },
+    { 2300, 1, 5, 1 }, { 2475, 0, 2, 2 }, { 2650, 2, 0, 0 }, { 2825, 1, 0, 2 },
+    { 3000, 0, 1, 1 }, { 3175, 2, 1, 2 }, { 3350, 1, 2, 0 }, { 3525, 0, 3, 2 },
+    { 3700, 2, 4, 1 }, { 4300, 1, 3, 0 }, { 4475, 2, 2, 2 }, { 4650, 0, 5, 1 },
+    { 4825, 1, 0, 2 }, { 5000, 2, 0, 0 }, { 5175, 0, 1, 2 }, { 5350, 1, 1, 1 },
+    { 5650, 0, 2, 0 }
 };
 #define NUM_OBST_3 ((u16)(sizeof(obstaculos3) / sizeof(obstaculos3[0])))
 
@@ -226,8 +253,9 @@ static const u8 velCarretera[6] = { 1, 2, 0, 1, 1, 2 };
 static const u8 palmeras3[] = { 6, 34, 60, 92, 118 };
 static const u8 faroles3[]  = { 20, 48, 76, 104 };
 
-#define MAX_MONEDAS 20
-#define MAX_ENEMIGOS 8
+#define MAX_MONEDAS 64
+#define MAX_ENEMIGOS 10         /* enemigos activos a la vez (los demas se activan al acercarse) */
+#define MAX_LISTA_ENEM 48       /* tamano maximo de la lista de enemigos de un nivel */
 
 static u8 monedaViva[MAX_MONEDAS];
 static u8 monedas = 0;
@@ -244,13 +272,16 @@ typedef struct
     s16 base;   /* nivel 3: y de los pies (profundidad en la calle); nivel 2: altura de vuelo */
     u8 aux;     /* fase para el movimiento (nivel 3 y vuelo del nivel 2) */
     s16 x0;     /* nivel 2: punto de origen del patrullaje en vuelo */
+    u8 idx;     /* niveles 1 y 2: indice en la lista del nivel (255 = casillero libre) */
     Sprite* spr;
 } Enemigo;
 
 static Enemigo enemigos[MAX_ENEMIGOS];
 
-static u8 mapa[ALTO_T][ANCHO_T];
-static u8 sueloTop[ANCHO_T];
+static u8 sueloTop[NIVEL_COLS];     /* fila del suelo de cada columna (0 = hueco) */
+static u8 platFila[NIVEL_COLS];     /* fila de la plataforma de cada columna (0 = no hay) */
+static u8 enemigoMuerto[MAX_LISTA_ENEM];
+static s16 colIzqDib = 0, colDerDib = -1;   /* columnas del nivel que estan dibujadas en el plano */
 
 /* ---------- Estado del jugador y Nivel ---------- */
 Sprite* jugador = NULL;
@@ -263,6 +294,13 @@ bool enSuelo = FALSE;
 bool mirandoIzq = FALSE;
 u8 estado = ESTADO_TITULO;
 u8 nivelActual = 1;
+
+/* Dificultad: cambia la cantidad de enemigos. Cada enemigo de las listas lleva la dificultad
+   minima en la que aparece: 0 = en todas, 1 = en normal y dificil, 2 = solo en dificil. */
+#define DIF_FACIL    0
+#define DIF_NORMAL   1
+#define DIF_DIFICIL  2
+static u8 dificultad = DIF_NORMAL;
 u8 animActual = 255;
 u8 frameAnim = 0;
 u8 tickAnim = 0;
@@ -302,6 +340,8 @@ static volatile u8 saltoPedido = 0;
 static volatile u8 startPedido = 0;
 static volatile u8 izqPedido = 0;
 static volatile u8 derPedido = 0;
+static volatile u8 arribaPedido = 0;
+static volatile u8 abajoPedido = 0;
 
 static void joyEvento(u16 joy, u16 cambio, u16 botones)
 {
@@ -311,6 +351,8 @@ static void joyEvento(u16 joy, u16 cambio, u16 botones)
     if ((cambio & BUTTON_START) && (botones & BUTTON_START)) startPedido = 1;
     if ((cambio & BUTTON_LEFT) && (botones & BUTTON_LEFT))   izqPedido = 1;
     if ((cambio & BUTTON_RIGHT) && (botones & BUTTON_RIGHT)) derPedido = 1;
+    if ((cambio & BUTTON_UP) && (botones & BUTTON_UP))       arribaPedido = 1;
+    if ((cambio & BUTTON_DOWN) && (botones & BUTTON_DOWN))   abajoPedido = 1;
 }
 
 static void limpiarPedidos(void)
@@ -319,6 +361,8 @@ static void limpiarPedidos(void)
     startPedido = 0;
     izqPedido = 0;
     derPedido = 0;
+    arribaPedido = 0;
+    abajoPedido = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -326,55 +370,30 @@ static void limpiarPedidos(void)
 /* ------------------------------------------------------------------ */
 static void crearNivel(void)
 {
-    u16 x = 0, y, i, k;
-    memset(mapa, 0, sizeof(mapa));
+    u16 x = 0, i, k;
+    memset(platFila, 0, sizeof(platFila));
     memset(sueloTop, 0, sizeof(sueloTop));
+    memset(monedaViva, 0, sizeof(monedaViva));
 
     if (nivelActual == 1)
     {
         for (i = 0; i < NUM_TRAMOS_1; i++)
-        {
-            while (x <= tramos1[i][0] && x < ANCHO_T)
-            {
-                u8 t = tramos1[i][1];
-                sueloTop[x] = t;
-                if (t)
-                {
-                    mapa[t][x] = 1;
-                    for (y = t + 1; y < ALTO_T; y++) mapa[y][x] = 2;
-                }
-                x++;
-            }
-        }
+            while (x <= tramos1[i][0] && x < NIVEL_COLS)
+                sueloTop[x++] = (u8)tramos1[i][1];
         for (i = 0; i < NUM_PLAT_1; i++)
-        {
-            u8 largo = plataformas1[i][2];
-            for (k = 0; k < largo; k++)
-                mapa[plataformas1[i][1]][plataformas1[i][0] + k] = (k == 0) ? 3 : ((k == largo - 1) ? 5 : 4);
-        }
+            for (k = 0; k < plataformas1[i][2]; k++)
+                if (plataformas1[i][0] + k < NIVEL_COLS)
+                    platFila[plataformas1[i][0] + k] = (u8)plataformas1[i][1];
     }
     else
     {
         for (i = 0; i < NUM_TRAMOS_2; i++)
-        {
-            while (x <= tramos2[i][0] && x < ANCHO_T)
-            {
-                u8 t = tramos2[i][1];
-                sueloTop[x] = t;
-                if (t)
-                {
-                    mapa[t][x] = 1;
-                    for (y = t + 1; y < ALTO_T; y++) mapa[y][x] = 2;
-                }
-                x++;
-            }
-        }
+            while (x <= tramos2[i][0] && x < NIVEL_COLS)
+                sueloTop[x++] = (u8)tramos2[i][1];
         for (i = 0; i < NUM_PLAT_2; i++)
-        {
-            u8 largo = plataformas2[i][2];
-            for (k = 0; k < largo; k++)
-                mapa[plataformas2[i][1]][plataformas2[i][0] + k] = (k == 0) ? 3 : ((k == largo - 1) ? 5 : 4);
-        }
+            for (k = 0; k < plataformas2[i][2]; k++)
+                if (plataformas2[i][0] + k < NIVEL_COLS)
+                    platFila[plataformas2[i][0] + k] = (u8)plataformas2[i][1];
     }
 }
 
@@ -473,9 +492,136 @@ static void borrarMeta(void)
     metaDibujada = 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* NIVELES 1 Y 2: ESCENARIO POR COLUMNAS                              */
+/* ------------------------------------------------------------------ */
+/* El plano de la Genesis mide como maximo 128 tiles, pero los niveles tienen 720 columnas.
+   Entonces el plano A se usa como un buffer circular: la columna `x` del nivel se dibuja en la
+   columna `x & 127` del plano justo antes de que entre en pantalla. El scroll del hardware ya
+   da la vuelta solo cada 1024 px. El fondo (plano B) se repite cada 64 columnas, asi que no
+   hace falta redibujarlo. */
+static s16 camDesdeX(s16 x)
+{
+    s16 c = x + HB_ANCHO / 2 - PANTALLA_W / 2;
+    if (c < 0) c = 0;
+    if (c > NIVEL_PX - PANTALLA_W) c = NIVEL_PX - PANTALLA_W;
+    return c;
+}
+
+/* decoracion que cae en la columna x (las de 2 tiles ocupan la columna c y la c+1) */
+static void ponerDecoColumna(u16* id, s16 x)
+{
+    u16 i;
+    u16 n = (nivelActual == 1) ? NUM_DECORACIONES_1 : NUM_DECORACIONES_2;
+
+    for (i = 0; i < n; i++)
+    {
+        u16 c = (nivelActual == 1) ? decoraciones1[i][0] : decoraciones2[i][0];
+        u16 k = (nivelActual == 1) ? decoraciones1[i][1] : decoraciones2[i][1];
+        s16 d = x - (s16)c;
+        u16 f;
+        if (d < 0 || d > 1) continue;
+        f = sueloTop[c];
+        if (f < 2) continue;
+
+        if (nivelActual == 1)
+        {
+            switch (k)
+            {
+                case 0: id[f - 1] = d ? T_FUEGO_R : T_FUEGO_L; break;
+                case 1: id[f - 1] = d ? T_ESCOMB_R : T_ESCOMB_L; break;
+                case 2: if (!d) id[f - 1] = T_LLAMA; break;
+                case 3: if (!d) id[f - 1] = T_BARRIL; break;
+                default: if (!d) { id[f - 2] = T_FAROL_T; id[f - 1] = T_FAROL_B; } break;
+            }
+        }
+        else
+        {
+            switch (k)
+            {
+                case 0: id[f - 1] = TS_CERCA; break;
+                case 1: if (!d) id[f - 1] = TS_MATOR; break;
+                default: if (!d) { id[f - 2] = TS_FAROL_T; id[f - 1] = TS_FAROL_B; } break;
+            }
+        }
+    }
+}
+
+/* dibuja la columna x del nivel (suelo, plataformas, decoracion y monedas vivas) */
+static void dibujarColumna(s16 x)
+{
+    u16 id[ALTO_T];
+    u16 y, i;
+    u16 px = (u16)x & (ANCHO_T - 1);
+    u8 g = sueloTop[x];
+    u8 pf = platFila[x];
+    u16 nMon = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
+
+    for (y = 0; y < ALTO_T; y++)
+    {
+        u8 v = 0;
+        if (g && y >= g)
+            v = (y == g) ? 1 : 2;
+        else if (pf && y == pf)
+        {
+            if (x == 0 || platFila[x - 1] != pf) v = 3;                              /* borde izquierdo */
+            else if (x == NIVEL_COLS - 1 || platFila[x + 1] != pf) v = 5;            /* borde derecho */
+            else v = 4;
+        }
+        id[y] = v ? tileDeMapa(v, (u16)x, y) : 0;
+    }
+
+    ponerDecoColumna(id, x);
+
+    for (i = 0; i < nMon; i++)
+    {
+        u16 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
+        u16 my;
+        if (!monedaViva[i] || mx != (u16)x) continue;
+        my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
+        id[my]     = (nivelActual == 1) ? T_MONEDA_T : TS_MONEDA_T;
+        id[my + 1] = (nivelActual == 1) ? T_MONEDA_B : TS_MONEDA_B;
+    }
+
+    for (y = 0; y < ALTO_T; y++)
+        VDP_setTileMapXY(BG_A, id[y] ? ATTR(id[y]) : 0, px, y);
+}
+
+/* dibuja lo que falta para cubrir la pantalla actual (y 1 columna de margen a cada lado).
+   Las columnas dibujadas siempre ocupan menos de 128, asi que ninguna pisa a otra. */
+static void streamAvanzar(s16 camPx)
+{
+    s16 c0 = (camPx >> 3) - 1;
+    s16 c1 = (camPx >> 3) + 41;
+    if (c0 < 0) c0 = 0;
+    if (c1 > NIVEL_COLS - 1) c1 = NIVEL_COLS - 1;
+
+    while (colDerDib < c1)
+    {
+        dibujarColumna(++colDerDib);
+        if (colDerDib - colIzqDib > 100) colIzqDib = colDerDib - 100;
+    }
+    while (colIzqDib > c0)
+    {
+        dibujarColumna(--colIzqDib);
+        if (colDerDib - colIzqDib > 100) colDerDib = colIzqDib + 100;
+    }
+}
+
+/* limpia el plano A y lo vuelve a armar desde la camara dada (inicio de nivel, reaparicion) */
+static void streamIniciar(s16 camPx)
+{
+    s16 c0 = (camPx >> 3) - 1;
+    if (c0 < 0) c0 = 0;
+    VDP_clearPlane(BG_A, TRUE);
+    colIzqDib = c0;
+    colDerDib = c0 - 1;
+    streamAvanzar(camPx);
+}
+
 static void dibujarEscenario(void)
 {
-    u16 x, y, i;
+    u16 x, y;
 
     if (nivelActual == 3)
     {
@@ -493,61 +639,7 @@ static void dibujarEscenario(void)
         }
     }
 
-    for (y = 0; y < ALTO_T; y++)
-        for (x = 0; x < ANCHO_T; x++)
-            if (mapa[y][x])
-                poner(x, y, tileDeMapa(mapa[y][x], x, y));
-
-    if (nivelActual == 1)
-    {
-        for (i = 0; i < NUM_DECORACIONES_1; i++)
-        {
-            u16 c = decoraciones1[i][0];
-            u16 f = sueloTop[c];
-            if (f < 2) continue;
-            switch (decoraciones1[i][1])
-            {
-                case 0:
-                    poner(c, f - 1, T_FUEGO_L); poner(c + 1, f - 1, T_FUEGO_R);
-                    break;
-                case 1:
-                    poner(c, f - 1, T_ESCOMB_L); poner(c + 1, f - 1, T_ESCOMB_R);
-                    break;
-                case 2:
-                    poner(c, f - 1, T_LLAMA);
-                    break;
-                case 3:
-                    poner(c, f - 1, T_BARRIL);
-                    break;
-                default:
-                    poner(c, f - 2, T_FAROL_T);
-                    poner(c, f - 1, T_FAROL_B);
-                    break;
-            }
-        }
-    }
-    else
-    {
-        for (i = 0; i < NUM_DECORACIONES_2; i++)
-        {
-            u16 c = decoraciones2[i][0];
-            u16 f = sueloTop[c];
-            if (f < 2) continue;
-            switch (decoraciones2[i][1])
-            {
-                case 0:
-                    poner(c, f - 1, TS_CERCA); poner(c + 1, f - 1, TS_CERCA);
-                    break;
-                case 1:
-                    poner(c, f - 1, TS_MATOR);
-                    break;
-                default:
-                    poner(c, f - 2, TS_FAROL_T);
-                    poner(c, f - 1, TS_FAROL_B);
-                    break;
-            }
-        }
-    }
+    streamIniciar(0);   /* los niveles siempre arrancan con la camara en 0 */
 }
 
 /* ------------------------------------------------------------------ */
@@ -555,9 +647,14 @@ static void dibujarEscenario(void)
 /* ------------------------------------------------------------------ */
 static u8 celda(s16 tx, s16 ty)
 {
-    if (tx < 0 || tx >= ANCHO_T) return 1;
+    u8 g, pf;
+    if (tx < 0 || tx >= NIVEL_COLS) return 1;
     if (ty < 0 || ty >= ALTO_T) return 0;
-    return mapa[ty][tx];
+    g = sueloTop[tx];
+    if (g && ty >= g) return (ty == g) ? 1 : 2;
+    pf = platFila[tx];
+    if (pf && ty == pf) return 3;
+    return 0;
 }
 
 static bool solido(s16 px, s16 py)
@@ -702,17 +799,11 @@ static void hudOcultar(void)
 static void reiniciarMonedas(void)
 {
     u8 i;
-    monedas = 0;
     u8 maxM = (nivelActual == 1) ? NUM_MONEDAS_1 : NUM_MONEDAS_2;
 
-    for (i = 0; i < maxM; i++)
-    {
-        monedaViva[i] = 1;
-        u8 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
-        u8 my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
-        poner(mx, my,     (nivelActual == 1) ? T_MONEDA_T : TS_MONEDA_T);
-        poner(mx, my + 1, (nivelActual == 1) ? T_MONEDA_B : TS_MONEDA_B);
-    }
+    monedas = 0;
+    for (i = 0; i < MAX_MONEDAS; i++)
+        monedaViva[i] = (i < maxM) ? 1 : 0;   /* se dibujan solas con el escenario */
 }
 
 static void recogerMonedas(void)
@@ -723,18 +814,20 @@ static void recogerMonedas(void)
     for (i = 0; i < maxM; i++)
     {
         s16 cx, cy;
+        u16 mx, my;
         if (!monedaViva[i]) continue;
 
-        u8 mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
-        u8 my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
+        mx = (nivelActual == 1) ? monedasPos1[i][0] : monedasPos2[i][0];
+        cx = (s16)mx * 8;
+        if (cx > plx + 40 || cx < plx - 24) continue;   /* solo las que estan cerca */
 
-        cx = mx * 8;
-        cy = my * 8;
+        my = (nivelActual == 1) ? monedasPos1[i][1] : monedasPos2[i][1];
+        cy = (s16)my * 8;
         if (plx + HB_ANCHO - 2 > cx && plx + 2 < cx + 8 &&
             ply + HB_ALTO > cy && ply < cy + 16)
         {
             monedaViva[i] = 0;
-            VDP_clearTileMapRect(BG_A, mx, my, 1, 2);
+            VDP_clearTileMapRect(BG_A, mx & (ANCHO_T - 1), my, 1, 2);
             if (monedas < 99) monedas++;
             hudActualizar();
         }
@@ -752,10 +845,84 @@ static u16 paletaBichos(void)
     return (seleccion == 0) ? PAL3 : PAL1;
 }
 
+/* Los niveles tienen decenas de enemigos pero solo MAX_ENEMIGOS estan "activos" a la vez:
+   cada uno se activa (con su sprite) cuando se acerca a la camara y se libera cuando queda
+   lejos. Los que se derrotaron quedan marcados en enemigoMuerto hasta que se reinicia el nivel. */
+#define ENEM_ACTIVAR_IZQ   64    /* px a la izquierda de la pantalla */
+#define ENEM_ACTIVAR_DER   96    /* px a la derecha de la pantalla */
+#define ENEM_SOLTAR       224    /* a esta distancia se libera el sprite */
+
+static void gestionarEnemigos(void)
+{
+    u8 i, n, altas = 0;
+    u8 total = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
+    s16 cam = camDesdeX(plx);
+
+    /* liberar los que murieron o quedaron lejos */
+    for (i = 0; i < MAX_ENEMIGOS; i++)
+    {
+        Enemigo* e = &enemigos[i];
+        if (e->idx == 255) continue;
+        if (!e->vivo || e->x + (s16)anchoEnemigo[e->tipo] < cam - ENEM_SOLTAR || e->x > cam + PANTALLA_W + ENEM_SOLTAR)
+        {
+            if (e->spr) { SPR_releaseSprite(e->spr); e->spr = NULL; }
+            e->vivo = 0;
+            e->idx = 255;
+        }
+    }
+
+    /* activar los que entran en la zona cercana */
+    for (n = 0; n < total && altas < 2; n++)
+    {
+        u8 tipo, fil;
+        u16 col;
+        s16 ex;
+        Enemigo* e;
+
+        if (enemigoMuerto[n]) continue;
+        if (((nivelActual == 1) ? enemigosInicio1[n][3] : enemigosInicio2[n][3]) > dificultad) continue;   /* no aparece en esta dificultad */
+        for (i = 0; i < MAX_ENEMIGOS; i++)
+            if (enemigos[i].idx == n) break;
+        if (i < MAX_ENEMIGOS) continue;                       /* ya esta activo */
+
+        col  = (nivelActual == 1) ? enemigosInicio1[n][0] : enemigosInicio2[n][0];
+        fil  = (nivelActual == 1) ? enemigosInicio1[n][1] : enemigosInicio2[n][1];
+        tipo = (nivelActual == 1) ? enemigosInicio1[n][2] : enemigosInicio2[n][2];
+        ex = (s16)col * 8;
+        if (ex + (s16)anchoEnemigo[tipo] < cam - ENEM_ACTIVAR_IZQ || ex > cam + PANTALLA_W + ENEM_ACTIVAR_DER) continue;
+
+        for (i = 0; i < MAX_ENEMIGOS; i++)
+            if (enemigos[i].idx == 255) break;
+        if (i == MAX_ENEMIGOS) break;                         /* no hay casillero libre */
+
+        e = &enemigos[i];
+        e->spr = SPR_addSprite(defsEnemigo[tipo], 0, 0,
+                               TILE_ATTR((tipo == TIPO_CIEMPIES || tipo == TIPO_INSECTO) ? paletaBichos() : PAL2, 0, FALSE, FALSE));
+        if (!e->spr) continue;                                /* sin memoria de video: se intenta mas tarde */
+        SPR_setVisibility(e->spr, HIDDEN);
+
+        e->idx = n;
+        e->tipo = tipo;
+        e->x = ex;
+        e->y = (s16)fil * 8 - alturaEnemigo[tipo];
+        e->x0 = e->x;
+        e->aux = n * 7;
+        if (volarEnemigo[tipo])
+        {
+            e->y -= ALTURA_VUELO;
+            e->base = e->y;   /* altura central del vuelo */
+        }
+        e->dir = -1;
+        e->vivo = 1;
+        e->frame = 0;
+        e->tick = 0;
+        altas++;
+    }
+}
+
 static void resetEnemigos(void)
 {
     u8 i;
-    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
 
     for (i = 0; i < MAX_ENEMIGOS; i++)
     {
@@ -764,39 +931,14 @@ static void resetEnemigos(void)
             SPR_releaseSprite(enemigos[i].spr);
             enemigos[i].spr = NULL;
         }
+        enemigos[i].vivo = 0;
+        enemigos[i].idx = 255;
     }
+    memset(enemigoMuerto, 0, sizeof(enemigoMuerto));
 
-    if (nivelActual == 3)
-    {
-        for (i = 0; i < MAX_ENEMIGOS; i++) enemigos[i].vivo = 0;
-        return;
-    }
-
-    for (i = 0; i < maxE; i++)
-    {
-        u8 tipo = (nivelActual == 1) ? enemigosInicio1[i][2] : enemigosInicio2[i][2];
-        u8 col  = (nivelActual == 1) ? enemigosInicio1[i][0] : enemigosInicio2[i][0];
-        u8 fil  = (nivelActual == 1) ? enemigosInicio1[i][1] : enemigosInicio2[i][1];
-
-        enemigos[i].tipo = tipo;
-        enemigos[i].x = col * 8;
-        enemigos[i].y = fil * 8 - alturaEnemigo[tipo];
-        enemigos[i].x0 = enemigos[i].x;
-        enemigos[i].aux = i * 7;
-        if (volarEnemigo[tipo])
-        {
-            enemigos[i].y -= ALTURA_VUELO;
-            enemigos[i].base = enemigos[i].y;   /* altura central del vuelo */
-        }
-        enemigos[i].dir = -1;
-        enemigos[i].vivo = 1;
-        enemigos[i].frame = 0;
-        enemigos[i].tick = 0;
-
-        enemigos[i].spr = SPR_addSprite(defsEnemigo[tipo], 0, 0,
-                                        TILE_ATTR((tipo == TIPO_CIEMPIES || tipo == TIPO_INSECTO) ? paletaBichos() : PAL2, 0, FALSE, FALSE));
-        SPR_setVisibility(enemigos[i].spr, HIDDEN);
-    }
+    if (nivelActual == 3) return;
+    for (i = 0; i < 5; i++)
+        gestionarEnemigos();   /* cada llamada activa hasta 2: al empezar se activan todos los cercanos */
 }
 
 static void ocultarEnemigos(void)
@@ -809,9 +951,8 @@ static void ocultarEnemigos(void)
 static void moverEnemigos(void)
 {
     u8 i;
-    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
 
-    for (i = 0; i < maxE; i++)
+    for (i = 0; i < MAX_ENEMIGOS; i++)
     {
         Enemigo* e = &enemigos[i];
         s16 nx, frente, alto, ancho;
@@ -865,6 +1006,7 @@ static void gameOver(void)
     VDP_setHorizontalScroll(BG_B, 0);
     if (jugador) SPR_setVisibility(jugador, HIDDEN);
     ocultarEnemigos();
+    if (nivelActual != 3) VDP_clearPlane(BG_A, TRUE);   /* el plano A tiene columnas de cualquier parte del nivel */
 
     for (y = 0; y < GAMEOVER_ALTO_T; y++)
         for (x = 0; x < GAMEOVER_ANCHO_T; x++)
@@ -873,6 +1015,11 @@ static void gameOver(void)
 
     VDP_drawText("START: play again", 11, 14);
     VDP_drawText("A/B/C: change character", 8, 16);
+}
+
+static s16 tiempoNivel(void)
+{
+    return (nivelActual == 3) ? TIEMPO_INICIAL : TIEMPO_NIVEL12;
 }
 
 static void morir(void)
@@ -891,8 +1038,9 @@ static void morir(void)
     {
         reaparecer();
         resetEnemigos();
+        streamIniciar(camDesdeX(plx));   /* el plano se vuelve a armar alrededor del punto de control */
     }
-    tiempo = TIEMPO_INICIAL;
+    tiempo = tiempoNivel();
     contTiempo = 0;
     hudActualizar();
 }
@@ -903,15 +1051,15 @@ static void iniciarIntro(u8 n);   /* definida mas abajo */
 static void arrancarNivel1(void)
 {
     puntoControlX = 16;
-    tiempo = TIEMPO_INICIAL;
+    tiempo = tiempoNivel();
     contTiempo = 0;
     animActual = 255;
     if (jugador) SPR_setVisibility(jugador, VISIBLE);
     crearNivel();
     reaparecer();
+    reiniciarMonedas();   /* antes de dibujarEscenario: las monedas vivas se dibujan con el escenario */
     resetEnemigos();
     dibujarEscenario();
-    reiniciarMonedas();   /* despues de dibujarEscenario, con los planos recien limpiados */
     hudCrear();
     limpiarPedidos();
     estado = ESTADO_JUEGO;
@@ -930,9 +1078,8 @@ static void nuevaPartida(void)
 static void chocarEnemigos(void)
 {
     u8 i;
-    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
 
-    for (i = 0; i < maxE; i++)
+    for (i = 0; i < MAX_ENEMIGOS; i++)
     {
         Enemigo* e = &enemigos[i];
         s16 ancho, alto, izq, der, arriba, abajo;
@@ -954,7 +1101,8 @@ static void chocarEnemigos(void)
             if (pisableEnemigo[e->tipo] && vy > 0 && ply + HB_ALTO - 1 < e->y + alto / 2 + 2)
             {
                 e->vivo = 0;
-                SPR_setVisibility(e->spr, HIDDEN);
+                if (e->idx < MAX_LISTA_ENEM) enemigoMuerto[e->idx] = 1;
+                if (e->spr) SPR_setVisibility(e->spr, HIDDEN);
                 vy = REBOTE;
                 enSuelo = FALSE;
             }
@@ -970,9 +1118,8 @@ static void chocarEnemigos(void)
 static void dibujarEnemigos(void)
 {
     u8 i;
-    u8 maxE = (nivelActual == 1) ? NUM_ENEMIGOS_1 : NUM_ENEMIGOS_2;
 
-    for (i = 0; i < maxE; i++)
+    for (i = 0; i < MAX_ENEMIGOS; i++)
     {
         Enemigo* e = &enemigos[i];
         s16 sx = e->x - camx;
@@ -1034,6 +1181,8 @@ static void spawnObstaculos(void)
     {
         u8 i, tipo;
         Enemigo* e = NULL;
+
+        if (obstaculos3[sigObst][3] > dificultad) { sigObst++; continue; }   /* este no aparece en esta dificultad */
 
         for (i = 0; i < MAX_ENEMIGOS; i++)
             if (!enemigos[i].vivo) { e = &enemigos[i]; break; }
@@ -1305,7 +1454,18 @@ static void dibujarTitulo(void)
 static void borrarTitulo(void)
 {
     VDP_clearTileMapRect(BG_A, TIT_X, TIT_Y, TITULO_ANCHO_T, TITULO_ALTO_T);
-    VDP_clearTileMapRect(BG_A, 13, 14, 14, 1);
+    VDP_clearTileMapRect(BG_A, 12, 14, 18, 3);
+}
+
+/* menu del titulo: START GAME / OPTIONS (con el cursor ">") */
+static u8 itemTitulo = 0;
+
+static void dibujarMenuTitulo(void)
+{
+    VDP_clearTileMapRect(BG_A, 12, 14, 18, 3);
+    VDP_drawText("START GAME", 15, 14);
+    VDP_drawText("OPTIONS", 15, 16);
+    VDP_drawText(">", 13, 14 + itemTitulo * 2);
 }
 
 static void dibujarNombres(void)
@@ -1396,7 +1556,7 @@ static void pasarSiguienteNivel(void)
 {
     nivelActual = 2;
     puntoControlX = 16;
-    tiempo = TIEMPO_INICIAL;
+    tiempo = tiempoNivel();
     contTiempo = 0;
 
     PAL_setPalette(PAL0, paletaSuburbio, CPU);
@@ -1406,12 +1566,12 @@ static void pasarSiguienteNivel(void)
 
     crearNivel();
     reaparecer();
+    reiniciarMonedas();   /* antes de dibujarEscenario: las monedas vivas se dibujan con el escenario */
     resetEnemigos();
 
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
     dibujarEscenario();
-    reiniciarMonedas();   /* tiene que ir despues de limpiar BG_A, si no las monedas se borran */
     hudCrear();
 
     MUSICA_STOP();
@@ -1447,6 +1607,20 @@ static void pasarNivel3(void)
     estado = ESTADO_JUEGO;
 }
 
+/* texto en el plano A que scrollea (niveles 1 y 2): `col` es la columna del nivel y el plano
+   da la vuelta cada 128 columnas, asi que se dibuja letra por letra con ese ajuste */
+static void textoPlano(const char* txt, u16 col, u16 fila)
+{
+    char c[2];
+    c[1] = 0;
+    while (*txt)
+    {
+        c[0] = *txt++;
+        VDP_drawText(c, col & (ANCHO_T - 1), fila);
+        col++;
+    }
+}
+
 static void mostrarPausa(void)
 {
     if (nivelActual == 3)
@@ -1455,8 +1629,7 @@ static void mostrarPausa(void)
     }
     else
     {
-        u16 posX = (camx / 8) + 17;
-        VDP_drawText("PAUSE", posX, 12);
+        textoPlano("PAUSE", (camx >> 3) + 17, 12);
     }
     MUSICA_PAUSE();
 }
@@ -1469,8 +1642,10 @@ static void borrarPausa(void)
     }
     else
     {
-        u16 posX = (camx / 8) + 17;
-        VDP_clearTileMapRect(BG_A, posX, 12, 5, 1);
+        u16 posX = (camx >> 3) + 17;
+        u8 k;
+        for (k = 0; k < 5; k++)
+            VDP_clearTileMapRect(BG_A, (posX + k) & (ANCHO_T - 1), 12, 1, 1);
     }
     MUSICA_RESUME();
 }
@@ -1628,6 +1803,44 @@ static void mostrarResumen(void)
     estado = ESTADO_RESUMEN;
 }
 
+/* ------------------------------------------------------------------ */
+/* MENU DE OPCIONES (se entra desde el titulo)                        */
+/* ------------------------------------------------------------------ */
+static const char* const nombreDificultad[3] = { "< EASY   >", "< NORMAL >", "< HARD   >" };
+static const char* const descDificultad[3]   = { "FEWER ENEMIES", "STANDARD AMOUNT OF ENEMIES", "MORE ENEMIES" };
+
+static void dibujarOpciones(void)
+{
+    VDP_clearTileMapRect(BG_A, 0, 12, 40, 4);
+    VDP_drawText("DIFFICULTY", 9, 12);
+    VDP_drawText(nombreDificultad[dificultad], 22, 12);
+    textoCentrado(descDificultad[dificultad], 15);
+}
+
+static void entrarOpciones(void)
+{
+    pantallaNegra();
+    textoCentrado("OPTIONS", 7);
+    dibujarOpciones();
+    textoCentrado("LEFT/RIGHT: CHANGE", 20);
+    textoCentrado("START: BACK", 22);
+    estado = ESTADO_OPCIONES;
+}
+
+/* vuelve a armar la pantalla de titulo (el fondo es el principio del nivel 1) */
+static void volverATitulo(void)
+{
+    limpiarPedidos();
+    VDP_setBackgroundColor(4);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    crearNivel();
+    dibujarEscenario();
+    dibujarTitulo();
+    dibujarMenuTitulo();
+    estado = ESTADO_TITULO;
+}
+
 /* un segundo despues: bonus (si corresponde) y vidas */
 static void revelarBonusResumen(void)
 {
@@ -1671,9 +1884,8 @@ static void actualizarSprite(void)
     }
     SPR_setHFlip(jugador, mirandoIzq);
 
-    camx = plx + HB_ANCHO / 2 - PANTALLA_W / 2;
-    if (camx < 0) camx = 0;
-    if (camx > NIVEL_PX - PANTALLA_W) camx = NIVEL_PX - PANTALLA_W;
+    camx = camDesdeX(plx);
+    streamAvanzar(camx);   /* dibuja las columnas del nivel que estan por entrar en pantalla */
 
     VDP_setHorizontalScroll(BG_A, -camx);
     VDP_setHorizontalScroll(BG_B, -(camx >> 1));
@@ -1682,15 +1894,107 @@ static void actualizarSprite(void)
     dibujarEnemigos();
 }
 
+/* ------------------------------------------------------------------ */
+/* PANTALLA DE INICIO "SEGA" (brillo en las letras)                   */
+/* ------------------------------------------------------------------ */
+/* El logo se dibuja UNA vez con colores indexados: 1 = borde blanco y 2..15 = bandas
+   diagonales del relleno. El brillo no redibuja nada: en cada cuadro se recalculan los
+   colores de la paleta, y una franja clara va pasando de banda en banda (palette cycling). */
+#define SEGA_F_ENTRADA   20     /* fundido desde negro */
+#define SEGA_F_ESPERA    10
+#define SEGA_F_BARRIDO   70     /* la franja de brillo cruza el logo */
+#define SEGA_F_FIN       50     /* queda quieto */
+#define SEGA_F_SALIDA    24     /* fundido a negro */
+
+static const u8 sega_tonoBanda[SEGA_NUM_BANDAS] = { 1, 1, 0, 1, 2, 1, 1, 0, 1, 2, 1, 1, 0, 1 };
+static const u8 sega_tonos[3][3] = { { 0, 0, 170 }, { 0, 70, 255 }, { 20, 140, 255 } };   /* oscuro, medio, claro */
+static const u8 sega_brillo[3]   = { 190, 250, 255 };
+
+static u16 sega_color(u16 r, u16 g, u16 b)   /* r,g,b en 0..255 -> color de la Genesis */
+{
+    return (u16)(((b >> 5) << 9) | ((g >> 5) << 5) | ((r >> 5) << 1));
+}
+
+/* fade: 0..256 (brillo general), pos: posicion de la franja en 1/16 de banda */
+static void sega_paleta(u16 fade, s16 pos)
+{
+    u16 pal[16];
+    u8 i, k;
+
+    pal[0] = 0;
+    pal[1] = sega_color(255 * fade >> 8, 255 * fade >> 8, 255 * fade >> 8);
+
+    for (i = 0; i < SEGA_NUM_BANDAS; i++)
+    {
+        s16 d = (s16)i * 16 - pos;
+        u16 h, c[3];
+        if (d < 0) d = -d;
+        h = (d >= 40) ? 0 : (u16)(256 - d * 256 / 40);   /* franja de ~5 bandas de ancho */
+        h = (h * h) >> 8;                                /* borde suave */
+        for (k = 0; k < 3; k++)
+        {
+            u16 t = sega_tonos[sega_tonoBanda[i]][k];
+            u16 v = t + (((s16)sega_brillo[k] - (s16)t) * (s16)h >> 8);
+            c[k] = v * fade >> 8;
+        }
+        pal[2 + i] = sega_color(c[0], c[1], c[2]);
+    }
+    PAL_setColors(0, pal, 16, CPU);
+}
+
+static void pantallaSega(void)
+{
+    u16 f = 0;
+    const u16 total = SEGA_F_ENTRADA + SEGA_F_ESPERA + SEGA_F_BARRIDO + SEGA_F_FIN + SEGA_F_SALIDA;
+
+    sega_paleta(0, -64);                 /* arranca en negro */
+    VDP_setBackgroundColor(0);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    VDP_loadTileData((const u32*)tilesSega, TILE_BASE, SEGA_NUM_TILES, CPU);   /* despues lo pisan los tiles del nivel */
+    VDP_fillTileMapRectInc(BG_A, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, TILE_BASE),
+                           (40 - SEGA_ANCHO_T) / 2, 11, SEGA_ANCHO_T, SEGA_ALTO_T);
+
+    limpiarPedidos();
+    while (f < total && !startPedido)
+    {
+        u16 fade = 256;
+        s16 pos = -64;                   /* franja fuera del logo (izquierda) */
+
+        if (f < SEGA_F_ENTRADA)
+            fade = f * 256 / SEGA_F_ENTRADA;
+        else if (f >= total - SEGA_F_SALIDA)
+            fade = (total - f) * 256 / SEGA_F_SALIDA;
+
+        if (f >= SEGA_F_ENTRADA + SEGA_F_ESPERA && f < SEGA_F_ENTRADA + SEGA_F_ESPERA + SEGA_F_BARRIDO)
+        {
+            /* de antes del primer a despues del ultimo band */
+            pos = -48 + (s16)((u32)(f - SEGA_F_ENTRADA - SEGA_F_ESPERA) * (SEGA_NUM_BANDAS * 16 + 96) / SEGA_F_BARRIDO);
+        }
+        else if (f >= SEGA_F_ENTRADA + SEGA_F_ESPERA + SEGA_F_BARRIDO)
+            pos = SEGA_NUM_BANDAS * 16 + 64;   /* ya paso: sin brillo */
+
+        sega_paleta(fade, pos);
+        SYS_doVBlankProcess();
+        f++;
+    }
+
+    /* dejar todo limpio para lo que sigue */
+    VDP_clearPlane(BG_A, TRUE);
+    sega_paleta(0, -64);
+    limpiarPedidos();
+}
+
 int main(bool hard)
 {
-    bool mostrarStart = FALSE;
     u8 i;
 
     VDP_setPlaneSize(128, 32, TRUE);
 
     JOY_init();
     JOY_setEventHandler(&joyEvento);
+
+    pantallaSega();   /* pantalla SEGA con brillo, antes de cargar nada del juego */
 
     PAL_setPalette(PAL0, paletaCiudad, CPU);
     VDP_setBackgroundColor(4);
@@ -1701,11 +2005,12 @@ int main(bool hard)
     PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);
     VDP_loadTileData(tilesCiudad, TILE_BASE, NUM_TILES_CIUDAD, CPU);
 
-    for (i = 0; i < MAX_ENEMIGOS; i++) enemigos[i].spr = NULL;
+    for (i = 0; i < MAX_ENEMIGOS; i++) { enemigos[i].spr = NULL; enemigos[i].idx = 255; }
 
     crearNivel();
     dibujarEscenario();
     dibujarTitulo();
+    dibujarMenuTitulo();
     reaparecer();
     /* Nota: no se llama a resetEnemigos() aquí para evitar enemigos flotando en el título */
 
@@ -1714,19 +2019,38 @@ int main(bool hard)
         switch (estado)
         {
             case ESTADO_TITULO:
-                saltoPedido = 0;
                 izqPedido = 0;
                 derPedido = 0;
-                if ((frame & 31) == 0)
+                if (arribaPedido)
                 {
-                    mostrarStart = !mostrarStart;
-                    if (mostrarStart) VDP_drawText("PRESS START", 13, 14);
-                    else VDP_clearTileMapRect(BG_A, 13, 14, 14, 1);
+                    arribaPedido = 0;
+                    if (itemTitulo != 0) { itemTitulo = 0; dibujarMenuTitulo(); }
                 }
-                if (startPedido)
+                if (abajoPedido)
                 {
-                    entrarMenu();
+                    abajoPedido = 0;
+                    if (itemTitulo != 1) { itemTitulo = 1; dibujarMenuTitulo(); }
                 }
+                if (startPedido || saltoPedido)
+                {
+                    if (itemTitulo == 0) entrarMenu();
+                    else entrarOpciones();
+                }
+                break;
+
+            case ESTADO_OPCIONES:
+                if (izqPedido)
+                {
+                    izqPedido = 0;
+                    if (dificultad > DIF_FACIL) { dificultad--; dibujarOpciones(); }
+                }
+                if (derPedido)
+                {
+                    derPedido = 0;
+                    if (dificultad < DIF_DIFICIL) { dificultad++; dibujarOpciones(); }
+                }
+                if (startPedido || saltoPedido)
+                    volverATitulo();
                 break;
 
             case ESTADO_MENU:
@@ -1762,6 +2086,7 @@ int main(bool hard)
                 leerControles();
                 moverX();
                 moverY();
+                gestionarEnemigos();
                 moverEnemigos();
                 chocarEnemigos();
                 if (estado != ESTADO_JUEGO) break;
