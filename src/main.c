@@ -16,7 +16,7 @@
 
 /* ---------- Tamano del nivel (en tiles de 8x8) ---------- */
 #define ANCHO_T     128             /* ancho del PLANO de la Genesis: 128 tiles = 1024 px (el maximo) */
-#define NIVEL_COLS  188             /* niveles 1 y 2: 188 columnas = 1504 px; como el plano mide 128, se va redibujando por columnas */
+#define NIVEL_COLS  375             /* niveles 1 y 2: 375 columnas = 3000 px; como el plano mide 128, se va redibujando por columnas */
 #define ALTO_T      28              /* 28 tiles = 224 px */
 #define NIVEL_PX    (NIVEL_COLS * 8)
 #define PANTALLA_W  320
@@ -39,7 +39,7 @@
 
 #define BOTON_SALTO (BUTTON_A | BUTTON_B | BUTTON_C)
 #define TIEMPO_INICIAL 100
-#define TIEMPO_NIVEL12 100
+#define TIEMPO_NIVEL12 120
 #define MAX_VIDAS   5
 
 /* ---------- Nivel 3: carretera (taxi) ---------- */
@@ -109,8 +109,8 @@ static const SpriteDefinition* const defsEnemigo[6] =
     &sprEnemigo, &sprPinchos, &sprCaja, &sprSombra, &sprCiempies, &sprInsecto
 };
 
-static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 64, 32 };
-static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 24, 24 };
+static const u8 anchoEnemigo[6]    = { 24, 24, 24, 24, 64, 24 };
+static const u8 alturaEnemigo[6]   = { 24, 24, 32, 32, 24, 16 };
 static const u8 framesEnemigo[6]   = {  2,  4,  4,  4,  4,  4 };
 static const u8 velFrameEnemigo[6] = { 10,  6, 14, 10,  8,  4 };   /* el insecto bate las alas rapido */
 static const u8 pisableEnemigo[6]  = {  1,  0,  0,  1,  1,  0 }; /* 1 = muere al saltarle encima */
@@ -134,99 +134,131 @@ static const u8 velAnim[4]       = { 12, 6, 1, 1 };
 /* DISEÑO DE NIVELES INDEPENDIENTES Y ESPACIADOS                      */
 /* ================================================================== */
 
-/* --- NIVEL 1: CIUDAD (188 columnas) ---
+/* --- NIVEL 1: CIUDAD (375 columnas) ---
    tramos: { ultima columna del tramo, fila del suelo (0 = hueco) }
    plataformas: { columna, fila, largo }   monedas: { columna, fila }
    enemigos: { columna, fila, tipo, dificultad minima }  (0 = siempre, 1 = normal y dificil, 2 = solo dificil) */
-#define NUM_TRAMOS_1 11
+#define NUM_TRAMOS_1 23
 static const u16 tramos1[NUM_TRAMOS_1][2] =
 {
-    { 34, 25 }, { 38, 0 }, { 76, 25 }, { 80, 0 }, { 100, 25 },
-    { 104, 0 }, { 139, 25 }, { 143, 0 }, { 167, 25 }, { 171, 0 },
-    { 187, 23 }
+    { 36, 25 }, { 40, 0 }, { 66, 25 }, { 70, 0 }, { 95, 25 },
+    { 99, 0 }, { 139, 25 }, { 143, 0 }, { 169, 25 }, { 173, 0 },
+    { 200, 25 }, { 204, 0 }, { 225, 25 }, { 229, 0 }, { 264, 25 },
+    { 268, 0 }, { 294, 25 }, { 298, 0 }, { 323, 25 }, { 327, 0 },
+    { 354, 25 }, { 358, 0 }, { 374, 23 }
 };
 
-#define NUM_PLAT_1 5
+#define NUM_PLAT_1 11
 static const u16 plataformas1[NUM_PLAT_1][3] =
 {
-    { 35, 19, 4 }, { 77, 19, 4 }, { 101, 19, 5 }, { 140, 19, 5 },
-    { 168, 19, 4 }
+    { 37, 19, 4 }, { 67, 20, 5 }, { 96, 19, 4 }, { 140, 19, 5 },
+    { 170, 20, 4 }, { 201, 19, 4 }, { 226, 19, 4 }, { 265, 19, 4 },
+    { 295, 19, 5 }, { 324, 20, 5 }, { 355, 19, 4 }
 };
 
-#define NUM_DECORACIONES_1 13
+#define NUM_DECORACIONES_1 29
 /* columna, tipo: 0 = fuego (2 tiles), 1 = escombros (2 tiles), 2 = llama, 3 = barril, 4 = farol */
 static const u16 decoraciones1[NUM_DECORACIONES_1][2] =
 {
-    { 5, 4 }, { 15, 1 }, { 40, 0 }, { 50, 4 }, { 65, 1 }, { 82, 0 }, { 98, 4 }, { 112, 2 },
-    { 127, 1 }, { 136, 1 }, { 145, 3 }, { 154, 0 }, { 173, 0 }
+    { 5, 0 }, { 31, 4 }, { 42, 4 }, { 54, 4 }, { 64, 4 }, { 76, 2 }, { 90, 4 }, { 101, 2 },
+    { 111, 4 }, { 124, 3 }, { 135, 3 }, { 145, 0 }, { 160, 0 }, { 175, 0 }, { 186, 0 }, { 206, 3 },
+    { 221, 1 }, { 235, 3 }, { 254, 3 }, { 262, 2 }, { 272, 0 }, { 281, 1 }, { 292, 1 }, { 301, 2 },
+    { 314, 2 }, { 329, 4 }, { 338, 4 }, { 350, 1 }, { 365, 0 }
 };
 
-#define NUM_MONEDAS_1 22
+#define NUM_MONEDAS_1 40
 static const u16 monedasPos1[NUM_MONEDAS_1][2] =
 {
-    { 18, 23 }, { 19, 23 }, { 24, 23 }, { 25, 23 }, { 30, 23 }, { 31, 23 },
-    { 36, 17 }, { 37, 17 }, { 61, 23 }, { 62, 23 }, { 78, 17 }, { 79, 17 },
-    { 102, 17 }, { 103, 17 }, { 124, 23 }, { 125, 23 }, { 141, 17 }, { 142, 17 },
-    { 169, 17 }, { 170, 17 }, { 177, 21 }, { 178, 21 }
+    { 18, 23 }, { 19, 23 }, { 23, 23 }, { 24, 23 }, { 28, 23 }, { 29, 23 },
+    { 33, 23 }, { 34, 23 }, { 38, 17 }, { 39, 17 }, { 68, 18 }, { 69, 18 },
+    { 97, 17 }, { 98, 17 }, { 121, 23 }, { 122, 23 }, { 126, 23 }, { 127, 23 },
+    { 141, 17 }, { 142, 17 }, { 171, 18 }, { 172, 18 }, { 202, 17 }, { 203, 17 },
+    { 227, 17 }, { 228, 17 }, { 246, 23 }, { 247, 23 }, { 251, 23 }, { 252, 23 },
+    { 266, 17 }, { 267, 17 }, { 296, 17 }, { 297, 17 }, { 325, 18 }, { 326, 18 },
+    { 356, 17 }, { 357, 17 }, { 364, 21 }, { 365, 21 }
 };
 
-#define NUM_ENEMIGOS_1 11
+#define NUM_ENEMIGOS_1 37
 static const u16 enemigosInicio1[NUM_ENEMIGOS_1][4] =
 {
-    { 43, 25, 1, 0 }, { 52, 25, 1, 1 }, { 72, 25, 0, 2 },
-    { 85, 25, 1, 0 }, { 94, 25, 2, 1 }, { 109, 25, 0, 2 },
-    { 115, 25, 0, 0 }, { 135, 25, 0, 1 }, { 147, 25, 1, 2 },
-    { 154, 25, 1, 0 }, { 161, 25, 1, 1 }
+    { 44, 25, 1, 0 }, { 50, 25, 0, 2 }, { 55, 25, 1, 0 },
+    { 61, 25, 1, 1 }, { 74, 25, 1, 2 }, { 80, 25, 2, 0 },
+    { 87, 25, 0, 2 }, { 104, 25, 0, 1 }, { 109, 25, 2, 0 },
+    { 114, 25, 0, 0 }, { 135, 25, 1, 2 }, { 148, 25, 1, 0 },
+    { 155, 25, 0, 1 }, { 160, 25, 0, 2 }, { 165, 25, 2, 0 },
+    { 176, 25, 0, 2 }, { 182, 25, 2, 1 }, { 187, 25, 1, 0 },
+    { 192, 25, 1, 0 }, { 209, 25, 0, 2 }, { 214, 25, 0, 0 },
+    { 221, 25, 0, 1 }, { 232, 25, 2, 2 }, { 239, 25, 1, 0 },
+    { 260, 25, 2, 2 }, { 271, 25, 1, 1 }, { 277, 25, 0, 0 },
+    { 282, 25, 0, 0 }, { 289, 25, 1, 2 }, { 303, 25, 2, 0 },
+    { 309, 25, 2, 1 }, { 314, 25, 2, 2 }, { 319, 25, 1, 0 },
+    { 331, 25, 0, 2 }, { 336, 25, 0, 1 }, { 343, 25, 2, 0 },
+    { 348, 25, 1, 0 }
 };
 
-/* --- NIVEL 2: SUBURBIO (188 columnas) ---
+/* --- NIVEL 2: SUBURBIO (375 columnas) ---
    tramos: { ultima columna del tramo, fila del suelo (0 = hueco) }
    plataformas: { columna, fila, largo }   monedas: { columna, fila }
    enemigos: { columna, fila, tipo, dificultad minima }  (0 = siempre, 1 = normal y dificil, 2 = solo dificil) */
-#define NUM_TRAMOS_2 11
+#define NUM_TRAMOS_2 21
 static const u16 tramos2[NUM_TRAMOS_2][2] =
 {
-    { 36, 25 }, { 40, 0 }, { 76, 25 }, { 79, 0 }, { 97, 25 },
-    { 101, 0 }, { 139, 25 }, { 143, 0 }, { 167, 25 }, { 171, 0 },
-    { 187, 23 }
+    { 36, 25 }, { 40, 0 }, { 65, 25 }, { 69, 0 }, { 91, 25 },
+    { 94, 0 }, { 139, 25 }, { 143, 0 }, { 171, 25 }, { 175, 0 },
+    { 204, 25 }, { 207, 0 }, { 264, 25 }, { 268, 0 }, { 299, 25 },
+    { 302, 0 }, { 333, 25 }, { 337, 0 }, { 354, 25 }, { 358, 0 },
+    { 374, 23 }
 };
 
-#define NUM_PLAT_2 5
+#define NUM_PLAT_2 10
 static const u16 plataformas2[NUM_PLAT_2][3] =
 {
-    { 37, 19, 5 }, { 77, 19, 4 }, { 98, 19, 5 }, { 140, 20, 4 },
-    { 168, 19, 4 }
+    { 37, 20, 4 }, { 66, 19, 4 }, { 92, 19, 3 }, { 140, 19, 4 },
+    { 172, 20, 4 }, { 205, 20, 3 }, { 265, 19, 5 }, { 300, 19, 4 },
+    { 334, 19, 5 }, { 355, 19, 4 }
 };
 
-#define NUM_DECORACIONES_2 21
+#define NUM_DECORACIONES_2 41
 /* columna, tipo: 0 = cerca (2 tiles), 1 = matorral, 2 = farol */
 static const u16 decoraciones2[NUM_DECORACIONES_2][2] =
 {
-    { 5, 0 }, { 11, 1 }, { 21, 1 }, { 33, 0 }, { 44, 2 }, { 51, 2 }, { 56, 0 }, { 65, 1 },
-    { 71, 2 }, { 81, 2 }, { 87, 2 }, { 103, 0 }, { 111, 2 }, { 117, 0 }, { 128, 0 }, { 135, 0 },
-    { 145, 2 }, { 154, 2 }, { 162, 0 }, { 173, 2 }, { 178, 2 }
+    { 5, 2 }, { 11, 0 }, { 31, 1 }, { 42, 2 }, { 52, 1 }, { 59, 1 }, { 71, 2 }, { 77, 0 },
+    { 85, 2 }, { 90, 1 }, { 98, 2 }, { 108, 1 }, { 113, 1 }, { 120, 0 }, { 130, 1 }, { 138, 2 },
+    { 145, 1 }, { 151, 2 }, { 161, 1 }, { 177, 2 }, { 183, 2 }, { 193, 0 }, { 202, 0 }, { 210, 0 },
+    { 221, 2 }, { 227, 1 }, { 233, 2 }, { 239, 2 }, { 248, 1 }, { 253, 2 }, { 258, 2 }, { 270, 1 },
+    { 278, 2 }, { 288, 0 }, { 304, 0 }, { 313, 2 }, { 319, 2 }, { 324, 2 }, { 339, 2 }, { 348, 2 },
+    { 360, 1 }
 };
 
-#define NUM_MONEDAS_2 22
+#define NUM_MONEDAS_2 34
 static const u16 monedasPos2[NUM_MONEDAS_2][2] =
 {
-    { 18, 23 }, { 19, 23 }, { 24, 23 }, { 25, 23 }, { 30, 23 }, { 31, 23 },
-    { 38, 17 }, { 39, 17 }, { 61, 23 }, { 62, 23 }, { 78, 17 }, { 79, 17 },
-    { 99, 17 }, { 100, 17 }, { 122, 23 }, { 123, 23 }, { 141, 18 }, { 142, 18 },
-    { 169, 17 }, { 170, 17 }, { 177, 21 }, { 178, 21 }
+    { 18, 23 }, { 19, 23 }, { 23, 23 }, { 24, 23 }, { 28, 23 }, { 29, 23 },
+    { 33, 23 }, { 34, 23 }, { 38, 18 }, { 39, 18 }, { 67, 17 }, { 68, 17 },
+    { 93, 17 }, { 94, 17 }, { 126, 23 }, { 127, 23 }, { 141, 17 }, { 142, 17 },
+    { 173, 18 }, { 174, 18 }, { 206, 18 }, { 207, 18 }, { 250, 23 }, { 251, 23 },
+    { 266, 17 }, { 267, 17 }, { 301, 17 }, { 302, 17 }, { 335, 17 }, { 336, 17 },
+    { 356, 17 }, { 357, 17 }, { 364, 21 }, { 365, 21 }
 };
 
-#define NUM_ENEMIGOS_2 10
+#define NUM_ENEMIGOS_2 33
 static const u16 enemigosInicio2[NUM_ENEMIGOS_2][4] =
 {
-    { 44, 25, TIPO_SOMBRA, 0 }, { 50, 25, TIPO_INSECTO, 1 }, { 72, 25, TIPO_SOMBRA, 2 },
-    { 84, 25, TIPO_SOMBRA, 0 }, { 93, 25, TIPO_SOMBRA, 1 }, { 107, 25, TIPO_SOMBRA, 2 },
-    { 113, 25, TIPO_SOMBRA, 0 }, { 135, 25, TIPO_SOMBRA, 1 }, { 147, 25, TIPO_SOMBRA, 2 },
-    { 154, 25, TIPO_CIEMPIES, 0 }
+    { 45, 25, TIPO_SOMBRA, 0 }, { 52, 25, TIPO_INSECTO, 2 }, { 60, 25, TIPO_SOMBRA, 0 },
+    { 72, 25, TIPO_SOMBRA, 1 }, { 79, 25, TIPO_INSECTO, 2 }, { 86, 25, TIPO_SOMBRA, 0 },
+    { 97, 25, TIPO_INSECTO, 2 }, { 104, 25, TIPO_SOMBRA, 1 }, { 109, 25, TIPO_SOMBRA, 0 },
+    { 114, 25, TIPO_CIEMPIES, 0 }, { 135, 25, TIPO_SOMBRA, 2 }, { 146, 25, TIPO_CIEMPIES, 0 },
+    { 156, 25, TIPO_INSECTO, 1 }, { 163, 25, TIPO_SOMBRA, 2 }, { 179, 25, TIPO_INSECTO, 0 },
+    { 186, 25, TIPO_INSECTO, 2 }, { 195, 25, TIPO_INSECTO, 1 }, { 211, 25, TIPO_SOMBRA, 0 },
+    { 218, 25, TIPO_CIEMPIES, 0 }, { 230, 25, TIPO_SOMBRA, 2 }, { 237, 25, TIPO_CIEMPIES, 0 },
+    { 260, 25, TIPO_SOMBRA, 1 }, { 274, 25, TIPO_SOMBRA, 2 }, { 279, 25, TIPO_SOMBRA, 0 },
+    { 286, 25, TIPO_INSECTO, 2 }, { 294, 25, TIPO_SOMBRA, 1 }, { 306, 25, TIPO_SOMBRA, 0 },
+    { 312, 25, TIPO_SOMBRA, 0 }, { 317, 25, TIPO_SOMBRA, 2 }, { 323, 25, TIPO_SOMBRA, 0 },
+    { 328, 25, TIPO_SOMBRA, 1 }, { 341, 25, TIPO_INSECTO, 2 }, { 348, 25, TIPO_SOMBRA, 0 }
 };
 
-#define COL_CONTROL_1 62      /* puntos de control (columnas) */
-#define COL_CONTROL_2 125
+#define COL_CONTROL_1 125     /* puntos de control (columnas) */
+#define COL_CONTROL_2 250
 #define COL_META      (NIVEL_COLS - 4)
 
 /* --- NIVEL 3: CARRETERA ---
@@ -235,12 +267,15 @@ static const u16 enemigosInicio2[NUM_ENEMIGOS_2][4] =
    Sin enemigos cerca de los puntos de control (2000 y 4000). */
 static const u16 obstaculos3[][4] =
 {
-    {  500, 1, 0, 0 }, {  675, 2, 0, 2 }, {  850, 0, 1, 1 }, { 1025, 1, 1, 2 },
-    { 1200, 2, 2, 0 }, { 1375, 0, 3, 2 }, { 1550, 1, 3, 1 }, { 1850, 0, 4, 0 },
-    { 2300, 1, 5, 1 }, { 2475, 0, 2, 2 }, { 2650, 2, 0, 0 }, { 2825, 1, 0, 2 },
-    { 3000, 0, 1, 1 }, { 3175, 2, 1, 2 }, { 3350, 1, 2, 0 }, { 3525, 0, 3, 2 },
-    { 3700, 2, 4, 1 }, { 4300, 1, 3, 0 }, { 4475, 2, 2, 2 }, { 4650, 0, 5, 1 },
-    { 4825, 1, 0, 2 }, { 5000, 2, 0, 0 }, { 5175, 0, 1, 2 }, { 5350, 1, 1, 1 },
+    {  360, 1, 0, 2 }, {  500, 1, 0, 0 }, {  675, 2, 0, 1 }, {  850, 0, 1, 0 },
+    { 1025, 1, 1, 1 }, { 1060, 0, 0, 2 }, { 1200, 2, 2, 0 }, { 1375, 0, 3, 1 },
+    { 1410, 2, 1, 2 }, { 1550, 1, 3, 0 }, { 1700, 2, 3, 2 }, { 1850, 0, 4, 0 },
+    { 2300, 1, 5, 0 }, { 2335, 2, 3, 2 }, { 2475, 0, 2, 1 }, { 2650, 2, 0, 0 },
+    { 2685, 0, 2, 2 }, { 2825, 1, 0, 1 }, { 3000, 0, 1, 0 }, { 3035, 1, 0, 2 },
+    { 3175, 2, 1, 1 }, { 3350, 1, 2, 0 }, { 3385, 2, 1, 2 }, { 3525, 0, 3, 1 },
+    { 3700, 2, 4, 0 }, { 3735, 0, 3, 2 }, { 4300, 1, 3, 0 }, { 4475, 2, 2, 1 },
+    { 4510, 1, 2, 2 }, { 4650, 0, 5, 0 }, { 4825, 1, 0, 1 }, { 4860, 0, 0, 2 },
+    { 5000, 2, 0, 0 }, { 5175, 0, 1, 1 }, { 5210, 2, 1, 2 }, { 5350, 1, 1, 0 },
     { 5650, 0, 2, 0 }
 };
 #define NUM_OBST_3 ((u16)(sizeof(obstaculos3) / sizeof(obstaculos3[0])))
@@ -254,7 +289,7 @@ static const u8 palmeras3[] = { 6, 34, 60, 92, 118 };
 static const u8 faroles3[]  = { 20, 48, 76, 104 };
 
 #define MAX_MONEDAS 64
-#define MAX_ENEMIGOS 10         /* enemigos activos a la vez (los demas se activan al acercarse) */
+#define MAX_ENEMIGOS 14         /* enemigos activos a la vez (los demas se activan al acercarse) */
 #define MAX_LISTA_ENEM 48       /* tamano maximo de la lista de enemigos de un nivel */
 
 static u8 monedaViva[MAX_MONEDAS];
@@ -2175,7 +2210,7 @@ int main(bool hard)
 
                 if (timerTransicion == 0 || startPedido || saltoPedido)
                 {
-                    volverAlMenu();
+                    SYS_hardReset();   /* el juego termino: reinicio total, vuelve a empezar desde el logo de SEGA */
                 }
                 break;
 
