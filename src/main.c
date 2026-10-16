@@ -4,6 +4,7 @@
 #include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
 #include "carretera.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
 #include "sega_logo.h"   /* logo SEGA indexado para la pantalla de inicio */
+#include "intro_pantalla.h"   /* imagen de la pantalla "relax" despues del logo SEGA (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
@@ -2025,6 +2026,146 @@ static void pantallaSega(void)
     limpiarPedidos();
 }
 
+/* ------------------------------------------------------------------ */
+/* PANTALLA "RELAX" (justo despues del logo SEGA)                     */
+/* ------------------------------------------------------------------ */
+/* Imagen en BG_B (PAL0 = fondo, PAL1 = lo que se ve en la tele) y el texto en BG_A (PAL2),
+   que se escribe letra por letra. A/B/C completa la pagina o pasa a la siguiente; START
+   se saltea toda la pantalla. */
+#define RELAX_F_FUNDIDO   20    /* fundido de entrada y de salida */
+#define RELAX_F_PAGINA    80    /* pausa con la pagina completa */
+#define RELAX_LETRAS      1     /* letras por cuadro */
+#define RELAX_FILA_TEXTO  23
+#define RELAX_NUM_PAG     4
+
+typedef struct { u8 n; const char* l[4]; } PaginaRelax;
+
+static const PaginaRelax relaxPaginas[RELAX_NUM_PAG] =
+{
+    { 4, { "Ah, it's time to relax", "You know what that means", "A glass of wine,", "your favorite easy chair" } },
+    { 2, { "And of course, this game", "Playing on your Sega Genesis", "", "" } },
+    { 4, { "So, go on, and indulge yourself", "That's right, kick off your shoes", "Put your feet up", "Lean back and just enjoy the stages" } },
+    { 2, { "After all, videogames soothes even", "the savage beast", "", "" } }
+};
+
+static u16 relaxColor(u16 c, u16 fade)      /* fade 0..256 */
+{
+    u16 r = (u16)((((c >> 1) & 7) * fade) >> 8);
+    u16 g = (u16)((((c >> 5) & 7) * fade) >> 8);
+    u16 b = (u16)((((c >> 9) & 7) * fade) >> 8);
+    return (u16)((b << 9) | (g << 5) | (r << 1));
+}
+
+static void relaxPaleta(u16 fade)
+{
+    u16 pal[16];
+    u8 i;
+
+    for (i = 0; i < 16; i++) pal[i] = relaxColor(paletaIntroFondo[i], fade);
+    PAL_setColors(0, pal, 16, CPU);
+    for (i = 0; i < 16; i++) pal[i] = relaxColor(paletaIntroTele[i], fade);
+    PAL_setColors(16, pal, 16, CPU);
+    pal[0] = 0;                                              /* PAL2: fondo negro y letras crema */
+    for (i = 1; i < 16; i++) pal[i] = relaxColor(0x0EEE, fade);
+    PAL_setColors(32, pal, 16, CPU);
+}
+
+/* dibuja las primeras 'chars' letras de la pagina, linea por linea y centradas */
+static void relaxDibujarPagina(const PaginaRelax* p, u16 chars)
+{
+    char buf[44];
+    u8 i;
+
+    for (i = 0; i < p->n && chars > 0; i++)
+    {
+        u16 len = (u16)strlen(p->l[i]);
+        u16 n = (chars < len) ? chars : len;
+        memcpy(buf, p->l[i], n);
+        buf[n] = 0;
+        VDP_drawText(buf, (40 - len) / 2, RELAX_FILA_TEXTO + i);
+        chars -= n;
+    }
+}
+
+static void pantallaRelax(void)
+{
+    u16 f, x, y;
+    u8 pag;
+
+    relaxPaleta(0);
+    VDP_setBackgroundColor(32);          /* indice 0 de PAL2 = negro */
+    VDP_setTextPalette(PAL2);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    VDP_loadTileData(tilesIntro, TILE_USER_INDEX, INTRO_NUM_TILES, CPU);   /* despues lo pisa SPR_init */
+    for (y = 0; y < INTRO_ALTO_T; y++)
+    {
+        for (x = 0; x < INTRO_ANCHO_T; x++)
+        {
+            u16 m = mapaIntro[y * INTRO_ANCHO_T + x];
+            VDP_setTileMapXY(BG_B,
+                             TILE_ATTR_FULL((m & 0x1000) ? PAL1 : PAL0, FALSE, FALSE, FALSE, TILE_USER_INDEX + (m & 0x07FF)),
+                             (40 - INTRO_ANCHO_T) / 2 + x, y);
+        }
+    }
+
+    limpiarPedidos();
+    for (f = 0; f <= RELAX_F_FUNDIDO; f++)
+    {
+        relaxPaleta(f * 256 / RELAX_F_FUNDIDO);
+        SYS_doVBlankProcess();
+    }
+
+    for (pag = 0; pag < RELAX_NUM_PAG && !startPedido; pag++)
+    {
+        const PaginaRelax* p = &relaxPaginas[pag];
+        u16 total = 0, chars = 0, dibujado = 0xFFFF, espera = 0;
+        u8 i;
+
+        for (i = 0; i < p->n; i++) total += (u16)strlen(p->l[i]);
+        VDP_clearTileMapRect(BG_A, 0, RELAX_FILA_TEXTO, 40, 5);
+
+        while (!startPedido)
+        {
+            if (saltoPedido)
+            {
+                saltoPedido = 0;
+                if (chars < total) chars = total;      /* completa la pagina */
+                else break;                            /* ya estaba completa: siguiente */
+            }
+            else if (chars < total)
+            {
+                chars += RELAX_LETRAS;
+                if (chars > total) chars = total;
+            }
+            else if (++espera >= RELAX_F_PAGINA)
+                break;
+
+            if (chars != dibujado)
+            {
+                relaxDibujarPagina(p, chars);
+                dibujado = chars;
+            }
+            SYS_doVBlankProcess();
+        }
+    }
+
+    for (f = 0; f <= RELAX_F_FUNDIDO; f++)
+    {
+        relaxPaleta((RELAX_F_FUNDIDO - f) * 256 / RELAX_F_FUNDIDO);
+        SYS_doVBlankProcess();
+    }
+
+    /* dejar todo limpio para lo que sigue */
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    VDP_setTextPalette(PAL0);
+    VDP_setBackgroundColor(0);
+    relaxPaleta(0);
+    limpiarPedidos();
+}
+
 int main(bool hard)
 {
     u8 i;
@@ -2035,6 +2176,7 @@ int main(bool hard)
     JOY_setEventHandler(&joyEvento);
 
     pantallaSega();   /* pantalla SEGA con brillo, antes de cargar nada del juego */
+    pantallaRelax();  /* imagen + texto "relax", justo despues del logo SEGA */
 
     PAL_setPalette(PAL0, paletaCiudad, CPU);
     VDP_setBackgroundColor(4);
