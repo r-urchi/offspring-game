@@ -5,7 +5,7 @@ SPRITE sprPinchos "pinchos.bmp" 3 3 NONE 0
 SPRITE sprCaja    "caja.bmp"    3 4 NONE 0
 SPRITE sprSombra   "sombra.bmp"   3 4 NONE 0
 SPRITE sprCiempies "ciempies.bmp" 8 3 NONE 0
-SPRITE sprInsecto  "insecto.bmp"  5 4 NONE 0
+SPRITE sprInsecto "insectoB.bmp" 3 2 NONE 0
 SPRITE sprTaxi "taxi.bmp" 9 5 NONE 0
 XGM musicaNivel1 "Youre_Gonna_Go_Far_Kid_genesis.vgm"
 XGM musicaNivel2 "The_Kids_Arent_Alright_genesis.vgm"
