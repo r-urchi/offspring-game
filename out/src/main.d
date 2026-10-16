@@ -20,4 +20,5 @@ out/src/main.o: src/main.c C:/SGDK-master/inc/genesis.h \
  C:/SGDK-master/inc/task.h C:/SGDK-master/inc/task_cst.h \
  C:/SGDK-master/inc/ext/flash-save/flash.h C:/SGDK-master/inc/types.h \
  C:/SGDK-master/inc/ext/flash-save/saveman.h res/resources.h src/ciudad.h \
- src/suburbio.h src/carretera.h src/sega_logo.h src/intro_pantalla.h
+ src/suburbio.h src/ruta.h src/sega_logo.h src/intro_pantalla.h \
+ src/congrats.h

@@ -2,9 +2,10 @@
 #include <resources.h>
 #include "ciudad.h"     /* tiles, paleta, fondo, titulo y game over (generado) */
 #include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
-#include "carretera.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
+#include "ruta.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
 #include "sega_logo.h"   /* logo SEGA indexado para la pantalla de inicio */
 #include "intro_pantalla.h"   /* imagen de la pantalla "relax" despues del logo SEGA (generado) */
+#include "congrats.h"   /* pantalla CONGRATULATIONS! del final del nivel 3, con la animacion de las manos (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
@@ -86,9 +87,9 @@
 #define ESTADO_GAMEOVER 4
 #define ESTADO_PAUSA    5
 #define ESTADO_CREDITOS 6
-#define ESTADO_INTRO    7   /* pantalla "WORLD 1-n + vidas" al empezar cada nivel */
+#define ESTADO_INTRO    7   /* pantalla "LEVEL n + vidas" al empezar cada nivel */
 #define ESTADO_RESUMEN  8   /* pantalla de monedas al terminar un nivel */
-#define ESTADO_OPCIONES 9   /* menu de opciones (dificultad), se entra desde el titulo */
+#define ESTADO_OPCIONES 9   /* menu de opciones (dificultad y vidas), se entra desde el titulo */
 
 #define TIT_X 10
 #define TIT_Y 5
@@ -350,6 +351,7 @@ u16 frame = 0;
 s16 tiempo = TIEMPO_INICIAL;
 u8 contTiempo = 0;
 u8 vidas = MAX_VIDAS;
+static u8 vidasIniciales = MAX_VIDAS;   /* se elige en OPTIONS (1..9) */
 s16 puntoControlX = 16;
 static u16 timerTransicion = 0;
 
@@ -1112,7 +1114,7 @@ static void arrancarNivel1(void)
 /* Partida nueva (desde el menu) o reintento tras game over: vidas completas + intro */
 static void nuevaPartida(void)
 {
-    vidas = MAX_VIDAS;
+    vidas = vidasIniciales;
     iniciarIntro(nivelActual);
 }
 
@@ -1698,8 +1700,6 @@ static void mostrarFinal(void)
     hudOcultar();
     ocultarEnemigos();
 
-    textoRuta("CONGRATULATIONS!", 12, 7);
-
     strcpy(buf, "LIVES LEFT: ");
     intToStr(vidas, buf + strlen(buf), 1);
     textoRuta(buf, 13, 9);
@@ -1721,16 +1721,19 @@ static void mostrarCreditos(void)
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
 
-    VDP_drawText("--- CREDITS ---", 12, 4);
+    VDP_drawText("--- CREDITS ---", 12, 3);
 
-    VDP_drawText("GAME DESIGN", 14, 8);
-    VDP_drawText("urchi87", 16, 10);
+    VDP_drawText("GAME DESIGN", 14, 6);
+    VDP_drawText("urchi87", 16, 8);
 
-    VDP_drawText("PROGRAMMING", 14, 13);
-    VDP_drawText("urchi87", 16, 15);
+    VDP_drawText("PROGRAMMING", 14, 10);
+    VDP_drawText("urchi87", 16, 12);
 
-    VDP_drawText("GRAPHICS & ART", 13, 18);
-    VDP_drawText("urchi87", 16, 20);
+    VDP_drawText("GRAPHICS & ART", 13, 14);
+    VDP_drawText("urchi87", 16, 16);
+
+    VDP_drawText("MUSIC", 17, 18);
+    VDP_drawText("The Offspring", 13, 20);
 
     VDP_drawText("THANKS FOR PLAYING!", 10, 24);
 
@@ -1790,7 +1793,7 @@ static void iniciarIntro(u8 n)
     nivelIntro = n;
     pantallaNegra();
 
-    strcpy(buf, "WORLD 1-");
+    strcpy(buf, "LEVEL ");
     intToStr(n, buf + strlen(buf), 1);
     textoCentrado(buf, 10);
     textoCentrado(nombresNivel[n - 1], 12);
@@ -1829,7 +1832,7 @@ static void mostrarResumen(void)
 
     pantallaNegra();
 
-    strcpy(buf, "WORLD 1-");
+    strcpy(buf, "LEVEL ");
     intToStr(nivelActual, buf + strlen(buf), 1);
     strcat(buf, " CLEAR!");
     textoCentrado(buf, 8);
@@ -1850,21 +1853,35 @@ static void mostrarResumen(void)
 static const char* const nombreDificultad[3] = { "< EASY   >", "< NORMAL >", "< HARD   >" };
 static const char* const descDificultad[3]   = { "FEWER ENEMIES", "STANDARD AMOUNT OF ENEMIES", "MORE ENEMIES" };
 
+static u8 itemOpcion = 0;   /* 0 = dificultad, 1 = vidas */
+
 static void dibujarOpciones(void)
 {
-    VDP_clearTileMapRect(BG_A, 0, 12, 40, 4);
+    char buf[8];
+
+    VDP_clearTileMapRect(BG_A, 0, 12, 40, 7);
+    VDP_drawText(itemOpcion == 0 ? ">" : " ", 7, 12);
     VDP_drawText("DIFFICULTY", 9, 12);
     VDP_drawText(nombreDificultad[dificultad], 22, 12);
-    textoCentrado(descDificultad[dificultad], 15);
+    textoCentrado(descDificultad[dificultad], 14);
+
+    VDP_drawText(itemOpcion == 1 ? ">" : " ", 7, 17);
+    VDP_drawText("LIVES", 9, 17);
+    strcpy(buf, "< ");
+    intToStr(vidasIniciales, buf + strlen(buf), 1);
+    strcat(buf, " >");
+    VDP_drawText(buf, 22, 17);
 }
 
 static void entrarOpciones(void)
 {
     pantallaNegra();
+    itemOpcion = 0;
     textoCentrado("OPTIONS", 7);
     dibujarOpciones();
-    textoCentrado("LEFT/RIGHT: CHANGE", 20);
-    textoCentrado("START: BACK", 22);
+    textoCentrado("UP/DOWN: SELECT", 20);
+    textoCentrado("LEFT/RIGHT: CHANGE", 21);
+    textoCentrado("START: BACK", 23);
     estado = ESTADO_OPCIONES;
 }
 
@@ -2033,8 +2050,9 @@ static void pantallaSega(void)
    que se escribe letra por letra. A/B/C completa la pagina o pasa a la siguiente; START
    se saltea toda la pantalla. */
 #define RELAX_F_FUNDIDO   20    /* fundido de entrada y de salida */
-#define RELAX_F_PAGINA    80    /* pausa con la pagina completa */
-#define RELAX_LETRAS      1     /* letras por cuadro */
+#define RELAX_F_PAGINA    240   /* pausa con la pagina completa (cuadros, 60 = 1 seg) */
+#define RELAX_LETRAS      1     /* letras que aparecen cada vez */
+#define RELAX_F_LETRA     3     /* cuadros entre letra y letra */
 #define RELAX_FILA_TEXTO  23
 #define RELAX_NUM_PAG     4
 
@@ -2120,7 +2138,7 @@ static void pantallaRelax(void)
     for (pag = 0; pag < RELAX_NUM_PAG && !startPedido; pag++)
     {
         const PaginaRelax* p = &relaxPaginas[pag];
-        u16 total = 0, chars = 0, dibujado = 0xFFFF, espera = 0;
+        u16 total = 0, chars = 0, dibujado = 0xFFFF, espera = 0, sub = 0;
         u8 i;
 
         for (i = 0; i < p->n; i++) total += (u16)strlen(p->l[i]);
@@ -2136,8 +2154,12 @@ static void pantallaRelax(void)
             }
             else if (chars < total)
             {
-                chars += RELAX_LETRAS;
-                if (chars > total) chars = total;
+                if (++sub >= RELAX_F_LETRA)
+                {
+                    sub = 0;
+                    chars += RELAX_LETRAS;
+                    if (chars > total) chars = total;
+                }
             }
             else if (++espera >= RELAX_F_PAGINA)
                 break;
@@ -2163,6 +2185,146 @@ static void pantallaRelax(void)
     VDP_setTextPalette(PAL0);
     VDP_setBackgroundColor(0);
     relaxPaleta(0);
+    limpiarPedidos();
+}
+
+/* ------------------------------------------------------------------ */
+/* PANTALLA "CONGRATULATIONS!" (al completar el nivel 3)               */
+/* ------------------------------------------------------------------ */
+/* Imagen de 34x28 tiles en BG_B con las 4 paletas (PAL0..PAL3), centrada (24 px de borde negro a
+   cada lado). Los dos guitarristas rasguean: la mano de cada uno es una zona de tiles que se vuelve
+   a cargar en VRAM con 4 cuadros distintos. Despues de 2 segundos, A/B/C/START la saltean.
+   La imagen y la animacion salen de congrats.h (generado con gen_congrats.py). */
+#define CONG_COL0        ((40 - CONG_ANCHO_T) / 2)
+#define CONG_F_FUNDIDO   24     /* fundido de entrada y de salida */
+#define CONG_F_MIN       120    /* hasta aca los botones no la saltean */
+#define CONG_F_TOTAL     720    /* si no se aprieta nada dura 12 segundos */
+#define CONG_VEL_ANIM    6      /* cuadros de video por cada cuadro de la animacion */
+
+static const u32* const congAnim[CONG_NUM_REG] = { (const u32*)congAnimR0, (const u32*)congAnimR1 };
+static u8 congPaso = 1;         /* cuadro actual de la animacion (1 = mano en reposo) */
+static u8 congCuenta = 0;
+
+/* carga una paleta apagada hacia negro: fade 0..256 (usa relaxColor, de la pantalla anterior) */
+static void congPaleta(u16 idx, const u16* pal, u16 fade)
+{
+    u16 tmp[16];
+    u8 i;
+
+    for (i = 0; i < 16; i++) tmp[i] = relaxColor(pal[i], fade);
+    PAL_setColors(idx, tmp, 16, CPU);
+}
+
+static void congPaletas(u16 fade)
+{
+    u8 i;
+
+    for (i = 0; i < CONG_NUM_PAL; i++) congPaleta(i * 16, paletaCongrats[i], fade);
+}
+
+/* funde a negro lo que se ve del nivel 3 (sus 4 paletas) */
+static void congFundirNivel(u16 fade)
+{
+    congPaleta(0,  paletaCarretera,          fade);
+    congPaleta(16, sprTaxi.palette->data,    fade);
+    congPaleta(32, sprEnemigo.palette->data, fade);
+    congPaleta(48, sprSombra.palette->data,  fade);
+}
+
+/* recarga en VRAM los tiles de las dos manos con el cuadro 'paso' (0..3) */
+static void congAnimar(u8 paso)
+{
+    u8 r;
+
+    for (r = 0; r < CONG_NUM_REG; r++)
+    {
+        u16 n = (u16)congRegW[r] * congRegH[r];
+        VDP_loadTileData(congAnim[r] + (u16)paso * n * 8, TILE_USER_INDEX + congRegBase[r], n, CPU);
+    }
+}
+
+static void congTick(void)
+{
+    if (++congCuenta >= CONG_VEL_ANIM)
+    {
+        congCuenta = 0;
+        congPaso = (congPaso + 1) & 3;
+        congAnimar(congPaso);
+    }
+}
+
+static void pantallaCongrats(void)
+{
+    u16 f, x, y;
+
+    limpiarPedidos();
+
+    /* la pantalla del nivel se funde a negro */
+    for (f = 0; f <= CONG_F_FUNDIDO; f++)
+    {
+        congFundirNivel((CONG_F_FUNDIDO - f) * 256 / CONG_F_FUNDIDO);
+        SYS_doVBlankProcess();
+    }
+
+    /* sin HUD ni sprites (despues la imagen pisa la VRAM donde estaban sus tiles) */
+    hudOcultar();
+    ocultarEnemigos();
+    if (jugador) SPR_setVisibility(jugador, HIDDEN);
+    SPR_update();
+    SYS_doVBlankProcess();
+
+    congPaletas(0);
+    VDP_setBackgroundColor(0);           /* indice 0 de PAL0 = negro */
+    camx = 0;
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    VDP_loadTileData(tilesCongrats, TILE_USER_INDEX, CONG_NUM_TILES, CPU);
+    congPaso = 1;
+    congCuenta = 0;
+    congAnimar(congPaso);
+    for (y = 0; y < CONG_ALTO_T; y++)
+    {
+        for (x = 0; x < CONG_ANCHO_T; x++)
+        {
+            u16 m = mapaCongrats[y * CONG_ANCHO_T + x];
+            VDP_setTileMapXY(BG_B,
+                             TILE_ATTR_FULL((m >> 13) & 3, FALSE, FALSE, FALSE, TILE_USER_INDEX + (m & 0x1FFF)),
+                             CONG_COL0 + x, y);
+        }
+    }
+
+    limpiarPedidos();
+    for (f = 0; f <= CONG_F_FUNDIDO; f++)
+    {
+        congPaletas(f * 256 / CONG_F_FUNDIDO);
+        congTick();
+        SYS_doVBlankProcess();
+    }
+
+    for (f = 0; f < CONG_F_TOTAL; f++)
+    {
+        if (f >= CONG_F_MIN && (startPedido || saltoPedido)) break;
+        congTick();
+        SYS_doVBlankProcess();
+    }
+
+    for (f = 0; f <= CONG_F_FUNDIDO; f++)
+    {
+        congPaletas((CONG_F_FUNDIDO - f) * 256 / CONG_F_FUNDIDO);
+        congTick();
+        SYS_doVBlankProcess();
+    }
+
+    /* todo como lo dejaba el nivel 3, para que sigan los creditos */
+    VDP_clearPlane(BG_B, TRUE);
+    PAL_setPalette(PAL0, paletaCarretera, CPU);
+    PAL_setPalette(PAL1, sprTaxi.palette->data, CPU);
+    PAL_setPalette(PAL2, sprEnemigo.palette->data, CPU);
+    PAL_setPalette(PAL3, sprSombra.palette->data, CPU);
+    VDP_setBackgroundColor(4);
     limpiarPedidos();
 }
 
@@ -2221,15 +2383,33 @@ int main(bool hard)
                 break;
 
             case ESTADO_OPCIONES:
+                if (arribaPedido)
+                {
+                    arribaPedido = 0;
+                    if (itemOpcion != 0) { itemOpcion = 0; dibujarOpciones(); }
+                }
+                if (abajoPedido)
+                {
+                    abajoPedido = 0;
+                    if (itemOpcion != 1) { itemOpcion = 1; dibujarOpciones(); }
+                }
                 if (izqPedido)
                 {
                     izqPedido = 0;
-                    if (dificultad > DIF_FACIL) { dificultad--; dibujarOpciones(); }
+                    if (itemOpcion == 0)
+                    {
+                        if (dificultad > DIF_FACIL) { dificultad--; dibujarOpciones(); }
+                    }
+                    else if (vidasIniciales > 1) { vidasIniciales--; dibujarOpciones(); }
                 }
                 if (derPedido)
                 {
                     derPedido = 0;
-                    if (dificultad < DIF_DIFICIL) { dificultad++; dibujarOpciones(); }
+                    if (itemOpcion == 0)
+                    {
+                        if (dificultad < DIF_DIFICIL) { dificultad++; dibujarOpciones(); }
+                    }
+                    else if (vidasIniciales < MAX_VIDAS_TOPE) { vidasIniciales++; dibujarOpciones(); }
                 }
                 if (startPedido || saltoPedido)
                     volverATitulo();
@@ -2345,6 +2525,7 @@ int main(bool hard)
                 }
                 else
                 {
+                    if (nivelActual == 3) pantallaCongrats();   /* imagen CONGRATULATIONS! con los guitarristas */
                     mostrarCreditos();
                 }
                 break;
