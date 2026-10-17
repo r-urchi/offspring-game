@@ -6,7 +6,7 @@
 #include "sega.h"   /* logo SEGA indexado para la pantalla de inicio */
 #include "intro_pantalla.h"   /* imagen de la pantalla "relax" despues del logo SEGA (generado) */
 #include "congratulations.h"   /* pantalla CONGRATULATIONS! del final del nivel 3, con la animacion de las manos (generado) */
-#include "foto.h"   /* foto del autor (pixel art) para la pantalla de DISCLAIMER (generado) */
+#include "foto_ramon.h"   /* foto del autor (pixel art) para la pantalla de DISCLAIMER (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
@@ -1725,13 +1725,13 @@ static void mostrarCreditos(void)
     VDP_drawText("--- CREDITS ---", 12, 3);
 
     VDP_drawText("GAME DESIGN", 14, 6);
-    VDP_drawText("Ramon Urchipia", 16, 8);
+    VDP_drawText("Ramon Urchipia", 13, 8);
 
     VDP_drawText("PROGRAMMING", 14, 10);
-    VDP_drawText("Ramon Urchipia", 16, 12);
+    VDP_drawText("Ramon Urchipia", 13, 12);
 
     VDP_drawText("GRAPHICS & ART", 13, 14);
-    VDP_drawText("Ramon Urchipia", 16, 16);
+    VDP_drawText("Ramon Urchipia", 13, 16);
 
     VDP_drawText("MUSIC", 17, 18);
     VDP_drawText("The Offspring", 13, 20);
@@ -1878,9 +1878,7 @@ static void entrarOpciones(void)
     itemOpcion = 0;
     textoCentrado("OPTIONS", 7);
     dibujarOpciones();
-    textoCentrado("UP/DOWN: SELECT", 20);
-    textoCentrado("LEFT/RIGHT: CHANGE", 21);
-    textoCentrado("START: BACK", 23);
+    textoCentrado("START: BACK TO MENU", 23);
     estado = ESTADO_OPCIONES;
 }
 
@@ -2348,12 +2346,12 @@ static const char* const discLineas[DISC_NUM_LINEAS] =
     "This game was developed by",
     "Ramon Urchipia.",
     "",
-    "This is a non-commercial project.",
-    "Its commercialization is prohibited.",
-    "",
     "Made for educational purposes only,",
     "as a tribute to my favorite band",
     "and my favorite console.",
+    "",
+    "This is a non-commercial project.",
+    "Its commercialization is prohibited.",
     "",
     "contact me here! urchi_87@hotmail.com"
 };
@@ -2394,6 +2392,7 @@ static void pantallaDisclaimer(void)
                              TILE_ATTR_FULL(PAL1, FALSE, FALSE, FALSE, TILE_USER_INDEX + y * FOTO_ANCHO_T + x),
                              (40 - FOTO_ANCHO_T) / 2 + x, DISC_FOTO_FILA + y);
 
+    VDP_setHorizontalScroll(BG_B, 4);            /* 7 tiles es impar: 4 px a la derecha para centrar la foto */
     limpiarPedidos();
     total = DISC_F_FUNDIDO + DISC_F_PAUSA;
     for (f = 0; f < total && !startPedido && !saltoPedido; f++)
@@ -2410,6 +2409,7 @@ static void pantallaDisclaimer(void)
 
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
+    VDP_setHorizontalScroll(BG_B, 0);
     VDP_setTextPalette(PAL0);
     VDP_setBackgroundColor(0);
     discPaleta(0);
