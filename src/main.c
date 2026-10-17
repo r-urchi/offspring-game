@@ -1851,7 +1851,6 @@ static void mostrarResumen(void)
 /* MENU DE OPCIONES (se entra desde el titulo)                        */
 /* ------------------------------------------------------------------ */
 static const char* const nombreDificultad[3] = { "< EASY   >", "< NORMAL >", "< HARD   >" };
-static const char* const descDificultad[3]   = { "FEWER ENEMIES", "STANDARD AMOUNT OF ENEMIES", "MORE ENEMIES" };
 
 static u8 itemOpcion = 0;   /* 0 = dificultad, 1 = vidas */
 
@@ -1863,7 +1862,6 @@ static void dibujarOpciones(void)
     VDP_drawText(itemOpcion == 0 ? ">" : " ", 7, 12);
     VDP_drawText("DIFFICULTY", 9, 12);
     VDP_drawText(nombreDificultad[dificultad], 22, 12);
-    textoCentrado(descDificultad[dificultad], 14);
 
     VDP_drawText(itemOpcion == 1 ? ">" : " ", 7, 17);
     VDP_drawText("LIVES", 9, 17);
@@ -1879,9 +1877,6 @@ static void entrarOpciones(void)
     itemOpcion = 0;
     textoCentrado("OPTIONS", 7);
     dibujarOpciones();
-    textoCentrado("UP/DOWN: SELECT", 20);
-    textoCentrado("LEFT/RIGHT: CHANGE", 21);
-    textoCentrado("START: BACK", 23);
     estado = ESTADO_OPCIONES;
 }
 
@@ -2050,9 +2045,9 @@ static void pantallaSega(void)
    que se escribe letra por letra. A/B/C completa la pagina o pasa a la siguiente; START
    se saltea toda la pantalla. */
 #define RELAX_F_FUNDIDO   20    /* fundido de entrada y de salida */
-#define RELAX_F_PAGINA    240   /* pausa con la pagina completa (cuadros, 60 = 1 seg) */
+#define RELAX_F_PAGINA    100   /* pausa con la pagina completa (cuadros, 60 = 1 seg) */
 #define RELAX_LETRAS      1     /* letras que aparecen cada vez */
-#define RELAX_F_LETRA     3     /* cuadros entre letra y letra */
+#define RELAX_F_LETRA     2     /* cuadros entre letra y letra */
 #define RELAX_FILA_TEXTO  23
 #define RELAX_NUM_PAG     4
 
@@ -2185,6 +2180,11 @@ static void pantallaRelax(void)
     VDP_setTextPalette(PAL0);
     VDP_setBackgroundColor(0);
     relaxPaleta(0);
+
+    /* esperar a que se suelte START: si sigue apretado al llegar al titulo, el START del
+       skip se cuenta de nuevo y entra al menu antes de que el titulo termine de armarse */
+    while (joyEstado & (BUTTON_START | BOTON_SALTO))
+        SYS_doVBlankProcess();
     limpiarPedidos();
 }
 
