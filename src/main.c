@@ -3,9 +3,9 @@
 #include "ciudad.h"     /* tiles, paleta, fondo, titulo y game over (generado) */
 #include "suburbio.h"   /* tiles, paleta y fondo del nivel 2 (generado) */
 #include "ruta.h"   /* tiles, paleta y fondo del nivel 3 (generado) */
-#include "sega_logo.h"   /* logo SEGA indexado para la pantalla de inicio */
+#include "sega.h"   /* logo SEGA indexado para la pantalla de inicio */
 #include "intro_pantalla.h"   /* imagen de la pantalla "relax" despues del logo SEGA (generado) */
-#include "congrats.h"   /* pantalla CONGRATULATIONS! del final del nivel 3, con la animacion de las manos (generado) */
+#include "congratulations.h"   /* pantalla CONGRATULATIONS! del final del nivel 3, con la animacion de las manos (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
