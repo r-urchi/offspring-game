@@ -21,4 +21,4 @@ out/src/main.o: src/main.c C:/SGDK-master/inc/genesis.h \
  C:/SGDK-master/inc/ext/flash-save/flash.h C:/SGDK-master/inc/types.h \
  C:/SGDK-master/inc/ext/flash-save/saveman.h res/resources.h src/ciudad.h \
  src/suburbio.h src/ruta.h src/sega.h src/intro_pantalla.h \
- src/congratulations.h
+ src/congratulations.h src/foto.h

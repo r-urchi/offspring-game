@@ -6,6 +6,7 @@
 #include "sega.h"   /* logo SEGA indexado para la pantalla de inicio */
 #include "intro_pantalla.h"   /* imagen de la pantalla "relax" despues del logo SEGA (generado) */
 #include "congratulations.h"   /* pantalla CONGRATULATIONS! del final del nivel 3, con la animacion de las manos (generado) */
+#include "foto.h"   /* foto del autor (pixel art) para la pantalla de DISCLAIMER (generado) */
 
 /* ------------------------------------------------------------------
    YOU'RE GONNA GO FAR, KID - plataformas para Sega Genesis (SGDK 2.x)
@@ -1724,13 +1725,13 @@ static void mostrarCreditos(void)
     VDP_drawText("--- CREDITS ---", 12, 3);
 
     VDP_drawText("GAME DESIGN", 14, 6);
-    VDP_drawText("urchi87", 16, 8);
+    VDP_drawText("Ramon Urchipia", 16, 8);
 
     VDP_drawText("PROGRAMMING", 14, 10);
-    VDP_drawText("urchi87", 16, 12);
+    VDP_drawText("Ramon Urchipia", 16, 12);
 
     VDP_drawText("GRAPHICS & ART", 13, 14);
-    VDP_drawText("urchi87", 16, 16);
+    VDP_drawText("Ramon Urchipia", 16, 16);
 
     VDP_drawText("MUSIC", 17, 18);
     VDP_drawText("The Offspring", 13, 20);
@@ -1877,6 +1878,9 @@ static void entrarOpciones(void)
     itemOpcion = 0;
     textoCentrado("OPTIONS", 7);
     dibujarOpciones();
+    textoCentrado("UP/DOWN: SELECT", 20);
+    textoCentrado("LEFT/RIGHT: CHANGE", 21);
+    textoCentrado("START: BACK", 23);
     estado = ESTADO_OPCIONES;
 }
 
@@ -2328,6 +2332,94 @@ static void pantallaCongrats(void)
     limpiarPedidos();
 }
 
+/* ------------------------------------------------------------------ */
+/* PANTALLA DE AVISO (disclaimer), justo despues del logo SEGA         */
+/* ------------------------------------------------------------------ */
+#define DISC_F_FUNDIDO   20     /* fundido de entrada y de salida */
+#define DISC_F_PAUSA     420    /* tiempo con el texto completo (60 = 1 seg) */
+#define DISC_FILA        3      /* fila donde empieza el texto (sube para dejar lugar a la foto) */
+#define DISC_NUM_LINEAS  13
+#define DISC_FOTO_FILA   17     /* fila donde empieza la foto, justo debajo de la ultima linea (7x7 tiles) */
+
+static const char* const discLineas[DISC_NUM_LINEAS] =
+{
+    "DISCLAIMER",
+    "",
+    "This game was developed by",
+    "Ramon Urchipia.",
+    "",
+    "This is a non-commercial project.",
+    "Its commercialization is prohibited.",
+    "",
+    "Made for educational purposes only,",
+    "as a tribute to my favorite band",
+    "and my favorite console.",
+    "",
+    "contact me here! urchi_87@hotmail.com"
+};
+
+static void discPaleta(u16 fade)
+{
+    u16 pal[16];
+    u8 i;
+
+    pal[0] = 0;                                  /* PAL2: fondo negro y letras crema */
+    for (i = 1; i < 16; i++) pal[i] = relaxColor(0x0EEE, fade);
+    PAL_setColors(32, pal, 16, CPU);
+
+    pal[0] = 0;                                  /* PAL1: colores de la foto, con el mismo fundido */
+    for (i = 1; i < 16; i++) pal[i] = relaxColor(paletaFoto[i], fade);
+    PAL_setColors(16, pal, 16, CPU);
+}
+
+static void pantallaDisclaimer(void)
+{
+    u16 f, total, x, y;
+    u8 i;
+
+    discPaleta(0);
+    VDP_setBackgroundColor(32);                  /* indice 0 de PAL2 = negro */
+    VDP_setTextPalette(PAL2);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+
+    for (i = 0; i < DISC_NUM_LINEAS; i++)
+        if (discLineas[i][0]) textoCentrado(discLineas[i], DISC_FILA + i);
+
+    /* foto del autor en BG_B (PAL1), centrada debajo del texto; despues la pisa SPR_init */
+    VDP_loadTileData((const u32*)tilesFoto, TILE_USER_INDEX, FOTO_NUM_TILES, CPU);
+    for (y = 0; y < FOTO_ALTO_T; y++)
+        for (x = 0; x < FOTO_ANCHO_T; x++)
+            VDP_setTileMapXY(BG_B,
+                             TILE_ATTR_FULL(PAL1, FALSE, FALSE, FALSE, TILE_USER_INDEX + y * FOTO_ANCHO_T + x),
+                             (40 - FOTO_ANCHO_T) / 2 + x, DISC_FOTO_FILA + y);
+
+    limpiarPedidos();
+    total = DISC_F_FUNDIDO + DISC_F_PAUSA;
+    for (f = 0; f < total && !startPedido && !saltoPedido; f++)
+    {
+        discPaleta(f < DISC_F_FUNDIDO ? f * 256 / DISC_F_FUNDIDO : 256);
+        SYS_doVBlankProcess();
+    }
+
+    for (f = 0; f <= DISC_F_FUNDIDO; f++)
+    {
+        discPaleta((DISC_F_FUNDIDO - f) * 256 / DISC_F_FUNDIDO);
+        SYS_doVBlankProcess();
+    }
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    VDP_setTextPalette(PAL0);
+    VDP_setBackgroundColor(0);
+    discPaleta(0);
+
+    /* esperar a que se suelte el boton usado para saltear */
+    while (joyEstado & (BUTTON_START | BOTON_SALTO))
+        SYS_doVBlankProcess();
+    limpiarPedidos();
+}
+
 int main(bool hard)
 {
     u8 i;
@@ -2338,6 +2430,7 @@ int main(bool hard)
     JOY_setEventHandler(&joyEvento);
 
     pantallaSega();   /* pantalla SEGA con brillo, antes de cargar nada del juego */
+    pantallaDisclaimer();   /* aviso: autor, sin fines comerciales, tributo */
     pantallaRelax();  /* imagen + texto "relax", justo despues del logo SEGA */
 
     PAL_setPalette(PAL0, paletaCiudad, CPU);
