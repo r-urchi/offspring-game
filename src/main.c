@@ -43,7 +43,7 @@
 #define BOTON_SALTO (BUTTON_A | BUTTON_B | BUTTON_C)
 #define TIEMPO_INICIAL 100
 #define TIEMPO_NIVEL12 120
-#define MAX_VIDAS   5
+#define MAX_VIDAS   3
 
 /* ---------- Nivel 3: carretera (taxi) ---------- */
 #define DIST_META       6000    /* px de recorrido hasta la linea de meta */
